@@ -1,6 +1,6 @@
 //! Airframe: a reusable component kit on top of egui / eframe, first built for the Helmholtz cage builder.
 //!
-//! Add it to an app with `airframe = { git = "https://github.com/<user>/toolkit_airframe", tag = "v0.1.0" }` and see every component with `cargo run --example gallery`.
+//! Add it to an app with `airframe_kit = { git = "https://github.com/sizuhe/airframe_kit", tag = "v0.1.0" }` and see every component with `cargo run --example gallery`.
 //!
 //! # Conventions
 //! * **Builders.** Every component is a struct built with `Component::new(...)` and chained options. Simple widgets implement [`egui::Widget`](eframe::egui::Widget) (`ui.add(Button::primary("Save"))`); containers have `.show(ui, |ui| ...)`.

@@ -39,8 +39,8 @@ egui is a fast, simple library for drawing app interfaces from Rust code. It giv
 The gallery shows every component, one page per group, and is the quickest way to see what Airframe does:
 
 ```sh
-git clone https://github.com/sizuhe/toolkit_airframe.git
-cd toolkit_airframe
+git clone https://github.com/sizuhe/airframe_kit.git
+cd airframe_kit
 cargo run --release --example gallery
 ```
 
@@ -50,14 +50,16 @@ Airframe is not published on crates.io; add it from GitHub, pinned to a release:
 
 ```toml
 [dependencies]
-airframe = { git = "https://github.com/sizuhe/toolkit_airframe", tag = "v0.1.0" }
+airframe_kit = { git = "https://github.com/sizuhe/airframe_kit", tag = "v0.x.x" }
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 ```
+
+> Replace `v0.x.x` with the latest release tag, e.g. `v0.1.0`.
 
 A minimal app with Airframe's window and a card:
 
 ```rust
-use airframe::{Card, Decorations, Theme, WindowState, native_options};
+use airframe_kit::{Card, Decorations, Theme, WindowState, native_options};
 use eframe::egui;
 
 struct App {

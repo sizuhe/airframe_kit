@@ -340,7 +340,7 @@ impl GpuState {
     unsafe {
       let depth_bits = gl.get_framebuffer_attachment_parameter_i32(glow::FRAMEBUFFER, glow::DEPTH, glow::FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE);
       if depth_bits <= 0 {
-        return Err("the window has no depth buffer (use airframe::native_options)".into());
+        return Err("the window has no depth buffer (use airframe_kit::native_options)".into());
       }
 
       let precision = if version.is_embedded() {

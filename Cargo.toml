@@ -1,9 +1,12 @@
 [package]
 name = "airframe_kit"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.95"
 description = "Component kit for egui / eframe apps: themed widgets, cards, bars, window decorations, 2D charts and interactive 3D scenes for simulations"
+authors = ["sizuhe"]
+repository = "https://github.com/sizuhe/airframe_kit"
+homepage = "https://github.com/sizuhe/airframe_kit"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
 keywords = ["egui", "gui", "components", "3d", "simulation"]

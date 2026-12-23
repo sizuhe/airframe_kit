@@ -32,19 +32,21 @@ The program is `target/x86_64-pc-windows-gnu/release/examples/gallery.exe`. The 
 ## From GitHub
 ```toml
 [dependencies]
-airframe = { git = "https://github.com/<user>/toolkit_airframe", tag = "v0.1.0" }
+airframe_kit = { git = "https://github.com/sizuhe/airframe_kit", tag = "v0.x.x" }
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 ```
 
-Pin a `tag` (or `rev`) so builds do not change when the repository moves on. Update with a new tag and `cargo update -p airframe`.
+> Replace `v0.x.x` with the latest release tag, e.g. `v0.1.0`.
+
+Pin a `tag` (or `rev`) so builds do not change when the repository moves on. Update with a new tag and `cargo update -p airframe_kit`.
 
 
 ## While developing Airframe and an app together
 Keep the git dependency in `Cargo.toml` and point it at a local clone in the app's `.cargo/config.toml` (not committed):
 
 ```toml
-[patch."https://github.com/<user>/toolkit_airframe"]
-airframe = { path = "../toolkit_airframe" }
+[patch."https://github.com/sizuhe/airframe_kit"]
+airframe_kit = { path = "../airframe_kit" }
 ```
 
 
@@ -63,7 +65,7 @@ opt-level = 2    # smooth debug runs: dependencies optimised, own code still qui
 
 ## Minimal app
 ```rust
-use airframe::{Card, Decorations, Theme, WindowState, native_options};
+use airframe_kit::{Card, Decorations, Theme, WindowState, native_options};
 use eframe::egui;
 
 struct App {
@@ -116,14 +118,14 @@ Most components are builders: configure, then `.show(ui, ...)` or `ui.add(...)`.
 A theme is four colours per mode: background, secondary background (bars, sidebar), accent and text. Everything else (cards, borders, normal and weak text, button fills, status, chart and 3D colours) is derived from them, and derived text colours are pushed until they reach the WCAG AA contrast ratios (4.5:1 for text, 3:1 for outlines and icons).
 
 ```rust
-use airframe::theme::{Theme, ThemeColors, hex};
+use airframe_kit::theme::{Theme, ThemeColors, hex};
 
 let dark = ThemeColors { background: hex(0x222831), secondary: hex(0x393E46), accent: hex(0x948979), text: hex(0xDFD0B8) };
 let light = ThemeColors { background: hex(0xF5EDE3), secondary: hex(0xDED6C9), accent: hex(0x3A6EA5), text: hex(0x222831) };
 Theme::from_colors(light, dark).install(&ctx);
 ```
 
-Presets: `Theme::warm()` (the default) and `Theme::classic()`. Light / dark starts at the system setting; `ThemeSwitch` changes it. Text on accent fills is a shade of the accent: towards the background's side when that side can reach the 4.5:1 text contrast (white on Classic light's blue), towards the other side otherwise (dark text on Warm dark's tan), aiming for 5:1. Corners are rounded 6 px (3 px for small controls and markers). The window buttons always use the WhiteSur GTK theme's colours (grey while the window is not focused). `airframe::color::contrast_ratio` checks any pair of colours.
+Presets: `Theme::warm()` (the default) and `Theme::classic()`. Light / dark starts at the system setting; `ThemeSwitch` changes it. Text on accent fills is a shade of the accent: towards the background's side when that side can reach the 4.5:1 text contrast (white on Classic light's blue), towards the other side otherwise (dark text on Warm dark's tan), aiming for 5:1. Corners are rounded 6 px (3 px for small controls and markers). The window buttons always use the WhiteSur GTK theme's colours (grey while the window is not focused). `airframe_kit::color::contrast_ratio` checks any pair of colours.
 
 ### Fonts
 Any TTF / OTF file works; egui's font stays as a fallback for missing characters, and the icon font is always added.
@@ -181,7 +183,7 @@ On Wayland the window icon comes from the app's `.desktop` file, not from the pr
 `Dock` lays out the panels of a page freely: drag a tab onto another panel to stack them, onto one of its edges to split it, or out of the dock to float it; drag the gaps to resize. `.docking(false)` locks the layout (panels only resize). The layout (`DockLayout`) is the app's state, built once:
 
 ```rust
-use airframe::{Dock, DockLayout, NodeIndex};
+use airframe_kit::{Dock, DockLayout, NodeIndex};
 
 let mut layout = DockLayout::new(vec![Panel::Parameters]);
 let [_, right] = layout.main_surface_mut().split_right(NodeIndex::root(), 0.3, vec![Panel::Chart]);
@@ -224,7 +226,7 @@ Controls (Cmd and Option instead of Ctrl and Alt on macOS):
 | Right drag | zoom into a box |
 | Double click | fit the data again |
 
-`.static_view()` turns all of them off. `charts::Statistics::of(values.iter().copied())` gives the same mean and σ for any data. For anything the wrapper does not cover, use `egui_plot` directly: it is re-exported as `airframe::charts::plot`.
+`.static_view()` turns all of them off. `charts::Statistics::of(values.iter().copied())` gives the same mean and σ for any data. For anything the wrapper does not cover, use `egui_plot` directly: it is re-exported as `airframe_kit::charts::plot`.
 
 
 ## 3D views
@@ -257,7 +259,7 @@ Like the charts, it shows ⓘ and PDF buttons in the bottom-right corner while t
 `FileDialogs` opens the operating system's own dialogs (Windows Explorer, GTK / KDE through the desktop portal on Linux, Finder on macOS) without freezing the app, and returns the chosen paths a few frames later, tagged with what they were for:
 
 ```rust
-use airframe::{FileDialogs, FileRequest};
+use airframe_kit::{FileDialogs, FileRequest};
 
 // App state: `Action` is any type that says what each dialog was for.
 dialogs: FileDialogs<Action>,
@@ -355,7 +357,3 @@ In the gallery, go through every page in light and dark mode, with both presets.
 4. Commit, tag and push: `git tag vX.Y.Z && git push && git push origin vX.Y.Z`.
 
 Versions follow semantic versioning: while the version is 0.x, a minor bump (0.1 → 0.2) may break the API.
-
-
-## AI-assisted development
-Airframe is developed with AI assistance under human supervision (see the [README](README.md#how-it-was-made)). Changes are reviewed and tried in the gallery before they are released; keep doing so for every change, whoever or whatever wrote it.
