@@ -1,0 +1,361 @@
+# Airframe developer guide
+For people building apps with Airframe and for working on Airframe itself. What Airframe is, its features and its licence are in the [README](README.md).
+
+
+
+# Setup
+## Requirements
+- Rust 1.95 or newer ([rustup](https://rustup.rs/)); the crate uses edition 2024.
+- Linux: `sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev` (what eframe needs), and a desktop portal (`xdg-desktop-portal-gtk` or `-kde`) or `zenity` for the file dialogs. In WSL: `sudo apt-get install zenity`.
+
+
+## Gallery
+```sh
+cargo run --release --example gallery
+```
+
+Every component has a page, and `examples/gallery.rs` is the reference for how to use it: copy from there. Debug builds of egui apps are several times slower; judge smoothness in release builds.
+
+
+## Windows build from Linux or WSL
+```sh
+rustup target add x86_64-pc-windows-gnu
+sudo apt-get install mingw-w64
+cargo build --release --example gallery --target x86_64-pc-windows-gnu
+```
+
+The program is `target/x86_64-pc-windows-gnu/release/examples/gallery.exe`. The Windows 11 snap layouts (`window/snap_layout.rs`) only exist in Windows builds.
+
+
+
+# Using Airframe in an app
+## From GitHub
+```toml
+[dependencies]
+airframe = { git = "https://github.com/<user>/toolkit_airframe", tag = "v0.1.0" }
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+```
+
+Pin a `tag` (or `rev`) so builds do not change when the repository moves on. Update with a new tag and `cargo update -p airframe`.
+
+
+## While developing Airframe and an app together
+Keep the git dependency in `Cargo.toml` and point it at a local clone in the app's `.cargo/config.toml` (not committed):
+
+```toml
+[patch."https://github.com/<user>/toolkit_airframe"]
+airframe = { path = "../toolkit_airframe" }
+```
+
+
+## Build settings
+Cargo only reads profiles from the app, not from Airframe. Add to the app's `Cargo.toml`:
+
+```toml
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.dev.package."*"]
+opt-level = 2    # smooth debug runs: dependencies optimised, own code still quick to compile
+```
+
+
+## Minimal app
+```rust
+use airframe::{Card, Decorations, Theme, WindowState, native_options};
+use eframe::egui;
+
+struct App {
+  window: WindowState,
+}
+
+impl eframe::App for App {
+  fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    egui::CentralPanel::default().show(ui, |ui| {
+      ui.add_space(Decorations::TOP_INSET);
+      Card::new().title("Hello").show(ui, |ui| ui.label("Airframe"));
+    });
+    Decorations::new("My app").show(ui, frame, &mut self.window);
+  }
+}
+
+fn main() -> eframe::Result {
+  eframe::run_native("My app", native_options("My app", [900.0, 600.0], [500.0, 400.0]), Box::new(|creation| {
+    Theme::default().install(&creation.egui_ctx);
+    Ok(Box::new(App { window: WindowState::new(egui::vec2(500.0, 400.0)) }))
+  }))
+}
+```
+
+
+
+# Components
+| Module | Components |
+|:--|:--|
+| `theme` | `Theme`, `ThemeColors`, `Palette`, `Tone`, `ThemeSwitch` |
+| `color` | Oklab mixing, lightness and WCAG contrast helpers |
+| `buttons` | `Button`, `IconButton`, `Toggle`, `Switch` |
+| `inputs` | `TextInput`, `NumberInput`, `Slider`, `Checkbox`, `Select`, `Combobox` |
+| `feedback` | `Alert`, `Marker`, `Progress`, `Spinner`, `RichTooltip` |
+| `navigation` | `Tabs`, `Segmented`, `Accordion`, `DropdownMenu`, `MenuItem`, `Sidebar` (with a `Logo`, and `Sidebar::toggle` for the status bar), `SidebarItem` |
+| `layout` | `Card`, `SplitView`, `GridLayout` (aligned rows, or a free masonry grid with `.masonry(true)`), `Form`, headings |
+| `dock` | `Dock`, `DockLayout`: freeform panels (drag to split, stack as tabs or float) or a locked layout, on `egui_dock` |
+| `data` | `DataTable`, `Attachment` |
+| `bars` | `TopBar`, `StatusBar`, `Toolbar` |
+| `window` | `Decorations` (title menu, WhiteSur-style window controls, corner button), `WindowState`, `native_options`, Windows 11 snap layouts |
+| `charts` | `Chart2D` (on `egui_plot`; legend, mean and ±1σ, PDF export, controls help), `Statistics` |
+| `files` | `FileDialogs`, `FileRequest`: native Open / Save / folder dialogs (on `rfd`); `pdf_from_image` |
+| `scene` | `Scene3D` (GPU or CPU renderer; hover info, PDF export, controls help), `OrbitCamera`, `Scene`, `Colormap`, `ColorBar`, `Playback`, `PlaybackControls` |
+| `perf` | `FrameStats` |
+
+Most components are builders: configure, then `.show(ui, ...)` or `ui.add(...)`. `cargo doc --open` documents every public item.
+
+
+## Themes
+A theme is four colours per mode: background, secondary background (bars, sidebar), accent and text. Everything else (cards, borders, normal and weak text, button fills, status, chart and 3D colours) is derived from them, and derived text colours are pushed until they reach the WCAG AA contrast ratios (4.5:1 for text, 3:1 for outlines and icons).
+
+```rust
+use airframe::theme::{Theme, ThemeColors, hex};
+
+let dark = ThemeColors { background: hex(0x222831), secondary: hex(0x393E46), accent: hex(0x948979), text: hex(0xDFD0B8) };
+let light = ThemeColors { background: hex(0xF5EDE3), secondary: hex(0xDED6C9), accent: hex(0x3A6EA5), text: hex(0x222831) };
+Theme::from_colors(light, dark).install(&ctx);
+```
+
+Presets: `Theme::warm()` (the default) and `Theme::classic()`. Light / dark starts at the system setting; `ThemeSwitch` changes it. Text on accent fills is a shade of the accent: towards the background's side when that side can reach the 4.5:1 text contrast (white on Classic light's blue), towards the other side otherwise (dark text on Warm dark's tan), aiming for 5:1. Corners are rounded 6 px (3 px for small controls and markers). The window buttons always use the WhiteSur GTK theme's colours (grey while the window is not focused). `airframe::color::contrast_ratio` checks any pair of colours.
+
+### Fonts
+Any TTF / OTF file works; egui's font stays as a fallback for missing characters, and the icon font is always added.
+
+```rust
+Theme::default()
+  .font("Inter", include_bytes!("../assets/Inter-Regular.ttf"))
+  .monospace_font("JetBrains Mono", include_bytes!("../assets/JetBrainsMono-Regular.ttf"))
+  .install(&ctx);
+```
+
+
+## Grids
+`GridLayout` puts cells in as many columns as fit (at least `min_column_width` each, at most `columns`). By default each row is as tall as its tallest cell, so cells line up in rows. `.masonry(true)` makes a free grid: each cell starts one gap under the cell above it in its column, so short cells leave no empty space.
+
+```rust
+GridLayout::new("cards").columns(3).min_column_width(240.0).masonry(true).show(ui, |grid| {
+  for item in &items {
+    grid.cell(|ui| Card::new().title(&item.name).show(ui, |ui| ui.label(&item.notes)));
+  }
+});
+```
+
+
+## Logo and window icon
+The sidebar shows the app's logo in its top-left corner, in line with the window title (`Sidebar::logo`): `Logo::placeholder("A")` until the app has one, then `Logo::Image(...)`, drawn with the same rounded corners. A texture loaded once needs no image loaders; the gallery loads its 256 px PNG with mipmaps, so it stays smooth at 28 px, and uses the same PNG as the window and taskbar icon:
+
+```rust
+const LOGO_PNG: &[u8] = include_bytes!("../assets/logo.png");
+
+let mut options = native_options("My app", [900.0, 600.0], [500.0, 400.0]);
+if let Ok(icon) = eframe::icon_data::from_png_bytes(LOGO_PNG) {
+  options.viewport = options.viewport.with_icon(icon);
+}
+
+// Once, with the egui context (keep the texture in the app's state):
+if let Ok(icon) = eframe::icon_data::from_png_bytes(LOGO_PNG) {
+  let image = egui::ColorImage::from_rgba_unmultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
+  let options = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+  self.logo = Some(ctx.load_texture("logo", image, options));
+}
+
+// Every frame:
+let logo = match &self.logo {
+  Some(texture) => Logo::Image(egui::ImageSource::Texture(egui::load::SizedTexture::from_handle(texture))),
+  None => Logo::placeholder("A"),
+};
+Sidebar::new("pages").logo(logo).show(ui, |ui| { /* items */ });
+```
+
+On Wayland the window icon comes from the app's `.desktop` file, not from the program.
+
+
+## Dock layouts
+`Dock` lays out the panels of a page freely: drag a tab onto another panel to stack them, onto one of its edges to split it, or out of the dock to float it; drag the gaps to resize. `.docking(false)` locks the layout (panels only resize). The layout (`DockLayout`) is the app's state, built once:
+
+```rust
+use airframe::{Dock, DockLayout, NodeIndex};
+
+let mut layout = DockLayout::new(vec![Panel::Parameters]);
+let [_, right] = layout.main_surface_mut().split_right(NodeIndex::root(), 0.3, vec![Panel::Chart]);
+layout.main_surface_mut().split_below(right, 0.6, vec![Panel::Table, Panel::Notes]);
+
+// Every frame:
+Dock::new("page", &mut layout).docking(unlocked).show(ui, |panel| panel.title().into(), |ui, panel| { /* panel contents */ });
+```
+
+
+## Charts
+```rust
+Chart2D::new("field").x_label("z [mm]").y_label("B [µT]")
+  .line("Model", &model).scatter("Measured", &samples)
+  .show(ui);
+```
+
+`Chart2D` shows four small buttons while the pointer is over the chart:
+
+| Button | Where | Does |
+|:--|:--|:--|
+| μ | bottom left | each series' mean (dashed line), listed in the legend under its series as `μ = …` |
+| σ | bottom left | each series' ±1 std band (sample standard deviation), listed as `σ = …` |
+| PDF | bottom right | saves the chart as it is on screen, as a one-page PDF, through the system's save dialog; the buttons and the hover box are left out |
+| ⓘ | bottom right | lists the mouse and keyboard controls |
+
+`.statistics(false)`, `.export(false)` and `.help(false)` remove them. Hovering shows the nearest point's values with the series name in bold; the axis labels name the values.
+
+The legend is Airframe's own (egui_plot's draws a dot for every entry): each symbol looks like what it names, a line, a point, a bar, the dashed mean line or the translucent band, in its series' colour. Click an entry to hide or show it, Alt + click to show only it (Alt + click again: all). Hovering an entry highlights its item.
+
+Controls (Cmd and Option instead of Ctrl and Alt on macOS):
+
+| Input | Does |
+|:--|:--|
+| Left drag | move the view |
+| Scroll / Shift + scroll | move up and down / sideways |
+| Ctrl + scroll | zoom |
+| Ctrl + Shift + scroll / Ctrl + Alt + scroll | zoom the x / the y axis only |
+| Left drag on an axis | zoom that axis |
+| Right drag | zoom into a box |
+| Double click | fit the data again |
+
+`.static_view()` turns all of them off. `charts::Statistics::of(values.iter().copied())` gives the same mean and σ for any data. For anything the wrapper does not cover, use `egui_plot` directly: it is re-exported as `airframe::charts::plot`.
+
+
+## 3D views
+```rust
+playback.advance(ui.ctx());
+Scene3D::new(&mut camera).extent(1.0).axis_labels(["x [m]", "y [m]", "z [m]"]).show(ui, |scene| {
+  scene.grid(-1.0, 1.0, 0.1, scene.palette.scene_grid);
+  scene.axes(1.1);
+  scene.vector_field(&field_at(playback.time), 0.2, Colormap::Viridis, (0.0, 1.0));
+});
+ui.add(ColorBar::new(Colormap::Viridis, 0.0, 1.0).label("|B| [µT]"));
+ui.add(PlaybackControls::new(&mut playback));
+```
+
+A `Scene` is a list of primitives in world coordinates (lines, points, arrows, triangles, labels) plus helpers (grids, axes, boxes, surfaces, vector fields). `Scene3D` owns the view: camera control, projection and drawing.
+
+Like the charts, it shows ⓘ and PDF buttons in the bottom-right corner while the pointer is over it (`.help(false)` and `.export(false)` remove them). Hovering shows what is under the pointer, marked with a ring: a point, an arrow (with its length) or a surface, with its coordinates, named by `.axis_labels(...)`.
+
+| Input | Does |
+|:--|:--|
+| Left drag | turn the view |
+| Right or middle drag, Shift + left drag | move the view |
+| Scroll | zoom |
+| Double click | reset the view |
+
+`ColorBar` fills the available width unless given a `.length(...)`.
+
+
+## File dialogs
+`FileDialogs` opens the operating system's own dialogs (Windows Explorer, GTK / KDE through the desktop portal on Linux, Finder on macOS) without freezing the app, and returns the chosen paths a few frames later, tagged with what they were for:
+
+```rust
+use airframe::{FileDialogs, FileRequest};
+
+// App state: `Action` is any type that says what each dialog was for.
+dialogs: FileDialogs<Action>,
+
+// On a click:
+self.dialogs.save_file(ctx, Action::Save, FileRequest::new().title("Save the design").filter("Designs", &["toml"]).file_name("design.toml"));
+
+// Every frame:
+for (action, paths) in self.dialogs.poll() {
+  // `paths` is empty when the user cancelled.
+}
+```
+
+`files::pdf_from_image` turns a picture (e.g. a screenshot) into a one-page PDF; the charts and 3D views use it for their PDF export.
+
+
+
+# Performance
+## High refresh rates
+Frames follow the monitor's refresh rate (eframe's vsync), 60, 144 or 240 Hz, and every animation (playback, progress bars, window animations, the title menu) advances by real time, so it runs at the same speed and only gets smoother. At 144 Hz a frame has 6.9 ms; a page of widgets costs about 0.2 ms of CPU. When nothing changes, no frame is drawn.
+
+
+## 3D rendering
+`Scene3D` draws on the GPU (OpenGL shaders, depth buffer) when it can, and falls back to egui shapes on the CPU otherwise (`scene::gpu::active_renderer(ctx)` says which one and why). The GPU path needs a depth buffer: `native_options` asks for one. Force a renderer with `.renderer(Renderer::Cpu)`.
+
+
+## Building scenes every frame
+Animated scenes are rebuilt every frame, so keep the closure cheap: compute values once and reuse them (`Scene::surface` evaluates each grid height once). The GPU renderer then fills one vertex buffer; the CPU fallback draws neighbouring triangles as one mesh. The hover box projects the scene's points, arrows and triangles only while the pointer is over the view and the view is not being dragged.
+
+
+## Static scenes
+Pass `.cache_key(...)` with anything that identifies the scene's content (e.g. the inputs it is drawn from). The scene is then only rebuilt and re-uploaded when the key changes; turning the camera only changes a few GPU uniforms. Leave it out for animations.
+
+
+## Charts
+Pass large series by reference (`.line("Signal", &samples)`) so they are not copied every frame. Line series sorted by x are drawn from the lowest and highest point of each pixel column when they have more than 4 points per column, so peaks stay visible and a 100 000-point series costs about as much as a few thousand points. Scatter and bar series are drawn as given. Mean and σ are computed only while their button is on, in two passes over the values, without copying them.
+
+
+## Tables and long lists
+`DataTable` lays out every row each frame, which is right for spec tables of tens of rows. For hundreds or thousands of rows use `egui_extras::TableBuilder` or `ScrollArea::show_rows`, which lay out only the visible rows.
+
+
+## Measuring
+`FrameStats` gives a smoothed CPU time per frame and frame rate (`stats.label()`), and prints them once a second when `AIRFRAME_FRAME_LOG` is set. Apps stay idle (0 % CPU) when nothing changes: Airframe only requests repaints for animations, playback and indeterminate progress bars.
+
+
+
+# Working on Airframe
+## Repository layout
+| Path | Contents |
+|:--|:--|
+| `src/lib.rs` | Module list, re-exports, `VERSION` and `LICENSE` (read from `Cargo.toml`) |
+| `src/theme.rs`, `src/color.rs` | Themes and palettes; Oklab colour maths and contrast checks |
+| `src/icons.rs` | Phosphor icons, and centring of icons and text by their visible shape |
+| `src/buttons.rs`, `src/inputs.rs`, `src/feedback.rs`, `src/navigation.rs` | Widgets |
+| `src/layout.rs`, `src/dock.rs`, `src/data.rs`, `src/bars.rs` | Cards, grids, forms, dock layouts, tables, attachments, bars |
+| `src/charts.rs` | `Chart2D`, its legend and statistics |
+| `src/overlay.rs` | Internal: hover box, corner buttons (ⓘ, PDF) and PDF export, shared by charts and 3D views |
+| `src/files.rs` | Native file dialogs, PDF writer |
+| `src/perf.rs` | `FrameStats` |
+| `src/window/` | Window decorations; `snap_layout.rs`: Windows 11 snap layouts |
+| `src/scene/` | 3D: camera, primitives, view and CPU renderer (`view.rs`), OpenGL renderer (`gpu.rs`), colour maps, playback, vector maths |
+| `examples/gallery.rs` | The gallery: one page per component group |
+| `assets/logo/` | The Airframe logo: SVG sources (dark and light variations) and the dark one rendered at 256 px, the gallery's window icon and sidebar logo |
+| `docs/images/` | Screenshots for the README |
+
+
+## Code conventions
+- 2-space indentation, LF line endings, no trailing whitespace.
+- Each file: module doc comment, 3 blank lines, imports, 5 blank lines, then sections headed `// ==================== NAME ====================` (`CONSTANTS`, `FUNCTIONS`, `STRUCTS`), free functions before structs. 2 blank lines between items, 3 between sections.
+- Numbers with a meaning are named constants, documented with their unit; units in doc comments are escaped (`\[px\]`, `\[s\]`).
+- Explicit parentheses around sub-expressions; `powf(2.0)` for squares.
+- Comments say why, not what. Doc comments are one line per paragraph, not wrapped.
+- Every `if` / `for` / `match` body on its own lines, apart from short guards and short iterator chains.
+- Components are builders, marked `#[must_use]`, with defaults that look right without configuration.
+- Animations use real time (`ui.input(|input| input.time)`), never frame counts, and only request repaints while something moves.
+
+
+## Checks
+There are no unit tests in the repository: components are checked by building and by using them in the gallery.
+
+```sh
+cargo clippy --all-targets    # no warnings
+cargo doc --no-deps           # no warnings
+cargo run --release --example gallery
+```
+
+In the gallery, go through every page in light and dark mode, with both presets. Pages with interaction to try by hand: charts (hover, μ / σ, legend clicks, zoom, PDF export), 3D (hover, turn, PDF export), file menu and attachments (native dialogs), dock layout (drag panels).
+
+
+## Releases
+1. Set the version in `Cargo.toml`.
+2. Update the `tag = "vX.Y.Z"` lines in `README.md`, `DEVELOPERS.md` and `src/lib.rs`.
+3. Run the checks.
+4. Commit, tag and push: `git tag vX.Y.Z && git push && git push origin vX.Y.Z`.
+
+Versions follow semantic versioning: while the version is 0.x, a minor bump (0.1 → 0.2) may break the API.
+
+
+## AI-assisted development
+Airframe is developed with AI assistance under human supervision (see the [README](README.md#how-it-was-made)). Changes are reviewed and tried in the gallery before they are released; keep doing so for every change, whoever or whatever wrote it.

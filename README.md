@@ -1,0 +1,98 @@
+<p align="center"><img src="assets/logo/airframe-dark.svg" alt="Airframe logo" width="220"></p>
+
+
+
+# Airframe kit
+Airframe is a kit of ready-made interface components for desktop apps written in [Rust](https://www.rust-lang.org/) with [egui](https://github.com/emilk/egui). It gives software tools a clean, consistent look out of the box: themed buttons and inputs, cards and grids, menus and sidebars, 2D charts with statistics, and interactive 3D views for simulations.
+
+![Airframe gallery: line, scatter and bar charts with mean lines, a hover box and the legend](docs/images/charts.png)
+
+
+
+# What it is
+egui is a fast, simple library for drawing app interfaces from Rust code. It gives you the basic pieces (labels, buttons, sliders) and leaves the look and the bigger building blocks to you. Airframe adds those: one theme for the whole app and components a level above egui's, so a window is put together from cards, forms, charts and 3D views instead of drawing every widget by hand.
+
+
+## Features
+- **Components:** buttons, toggles, switches, text and number inputs, sliders, selects, searchable comboboxes, tabs, segmented controls, accordions, dropdown menus, a collapsible sidebar, alerts, status markers, progress bars, spinners, data tables and file attachments.
+- **Layout:** cards, split views, responsive grids (cells in aligned rows, or a free grid where each cell starts right under the one above), forms and freely dockable panels (drag to split, stack as tabs or float, or lock the layout).
+- **2D charts:** lines, scatter points and bars, with a legend, values on hover, mean and standard-deviation overlays, PDF export of the current view, and smooth drawing of series with 100 000 points.
+- **3D views:** interactive scenes drawn on the GPU: surfaces, vector fields, points, arrows and labels, colour maps with their legend, playback controls for animations, information on hover and PDF export.
+
+![The 3D simulation page in the Warm dark theme, with the hover box over the surface](docs/images/simulation-dark.png)
+
+![Cards, a data table, attachments and a free grid in the Classic light theme](docs/images/layout-classic.png)
+
+
+
+# Try it
+## Requirements
+- **Rust 1.95 or newer**, installed with [rustup](https://rustup.rs/).
+- **Linux only**, the packages egui needs to open windows (Debian / Ubuntu):
+  ```sh
+  sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+  ```
+  The Open and Save dialogs use the desktop's own dialog (GNOME and KDE include it) or, if there is none (WSL, minimal window managers), `zenity`: `sudo apt-get install zenity`.
+
+
+## Run the gallery
+The gallery shows every component, one page per group, and is the quickest way to see what Airframe does:
+
+```sh
+git clone https://github.com/sizuhe/toolkit_airframe.git
+cd toolkit_airframe
+cargo run --release --example gallery
+```
+
+
+## Use it in your app
+Airframe is not published on crates.io; add it from GitHub, pinned to a release:
+
+```toml
+[dependencies]
+airframe = { git = "https://github.com/sizuhe/toolkit_airframe", tag = "v0.1.0" }
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+```
+
+A minimal app with Airframe's window and a card:
+
+```rust
+use airframe::{Card, Decorations, Theme, WindowState, native_options};
+use eframe::egui;
+
+struct App {
+  window: WindowState,
+}
+
+impl eframe::App for App {
+  fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    egui::CentralPanel::default().show(ui, |ui| {
+      ui.add_space(Decorations::TOP_INSET);
+      Card::new().title("Hello").show(ui, |ui| ui.label("Airframe"));
+    });
+    Decorations::new("My app").show(ui, frame, &mut self.window);
+  }
+}
+
+fn main() -> eframe::Result {
+  eframe::run_native("My app", native_options("My app", [900.0, 600.0], [500.0, 400.0]), Box::new(|creation| {
+    Theme::default().install(&creation.egui_ctx);
+    Ok(Box::new(App { window: WindowState::new(egui::vec2(500.0, 400.0)) }))
+  }))
+}
+```
+
+The [developer guide](DEVELOPERS.md) covers every component, theming, performance and how to work on Airframe itself. The source code of the gallery (`examples/gallery.rs`) is a working example of each component.
+
+
+## Third-party software
+Airframe builds on other open-source libraries, which come with their own licences. The main ones:
+
+| Library | Used for | Licence |
+|:--|:--|:--|
+| [egui / eframe](https://github.com/emilk/egui) | interface and windows | MIT OR Apache-2.0 |
+| [egui_plot](https://github.com/emilk/egui_plot) | 2D charts | MIT OR Apache-2.0 |
+| [egui_dock](https://github.com/anhosh/egui_dock) | dockable panels | MIT |
+| [egui-phosphor](https://github.com/amPerl/egui-phosphor) and [Phosphor Icons](https://phosphoricons.com/) | icons | MIT OR Apache-2.0 (icons: MIT) |
+| [rfd](https://github.com/PolyMeilex/rfd) | file dialogs | MIT |
+| egui's default fonts | text | Ubuntu Font Licence, SIL Open Font License, MIT |

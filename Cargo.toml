@@ -1,0 +1,43 @@
+[package]
+name = "airframe_kit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Component kit for egui / eframe apps: themed widgets, cards, bars, window decorations, 2D charts and interactive 3D scenes for simulations"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["egui", "gui", "components", "3d", "simulation"]
+
+
+[dependencies]
+# Same features as the apps built with it: glow (OpenGL) renderer, Linux display backends. An app can add more (e.g. "wgpu"); Cargo merges them.
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+# Line icons: https://phosphoricons.com
+egui-phosphor = "0.15.0"
+# 2D charts (Chart2D).
+egui_plot = "0.39.0"
+# Freeform dock layouts (Dock).
+egui_dock = "0.23.0"
+# The operating system's own file dialogs (files::FileDialogs); pollster waits for them off the UI thread.
+rfd = "0.18.0"
+pollster = "1.0.3"
+# Compression of the picture in exported PDFs (files::pdf_from_image); eframe already depends on it.
+flate2 = "1.1.11"
+# Vertex data as bytes for the GPU scene renderer (already used by egui).
+bytemuck = "1.25.2"
+
+[target.'cfg(windows)'.dependencies]
+# Win32 window subclass for the Windows 11 snap layouts on the maximise button (window/snap_layout.rs).
+raw-window-handle = "0.6.2"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+
+# Build settings of this repository (the gallery). Cargo ignores them when Airframe is a dependency: apps put the same lines in their own Cargo.toml (see the README).
+[profile.release]
+# Optimise across crates (egui, egui_plot, Airframe, the app) and within each crate as one unit: about 5-15 % faster frames, slower release builds.
+lto = "thin"
+codegen-units = 1
+
+[profile.dev.package."*"]
+# Optimise dependencies even in debug builds, so `cargo run` stays smooth; the app's own code still compiles quickly.
+opt-level = 2

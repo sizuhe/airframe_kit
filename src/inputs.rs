@@ -1,0 +1,572 @@
+//! Inputs: [`TextInput`], [`NumberInput`] (with steppers and unit scaling), [`Slider`], [`Checkbox`], [`Select`] (fixed options) and [`Combobox`] (searchable options).
+//!
+//! ```ignore
+//! // A value stored in metres, edited in millimetres:
+//! ui.add(NumberInput::new(&mut side).scale(1e3).unit("mm").range(100.0..=5000.0));
+//! ui.add(Select::new("mode", &mut mode, &[(Mode::A, "First"), (Mode::B, "Second")]));
+//! ```
+
+
+
+use std::ops::RangeInclusive;
+
+use eframe::egui;
+use egui::{Align, Color32, Response, RichText, Sense, TextStyle, Ui, Vec2, Widget};
+
+use crate::icons::{self, CARET_DOWN, MAGNIFYING_GLASS, MINUS, PLUS};
+use crate::theme::{Theme, palette};
+
+
+
+
+
+// ==================== CONSTANTS ====================
+/// Rows of drop-down lists and menus: height, space between the row edges and its text, and gap between rows \[px\].
+pub(crate) const LIST_ROW_HEIGHT: f32 = 26.0;
+pub(crate) const LIST_ROW_PADDING: f32 = 10.0;
+pub(crate) const LIST_ROW_GAP: f32 = 2.0;
+
+/// Height of the button that opens a [`Select`] or [`Combobox`] \[px\].
+const PICKER_HEIGHT: f32 = 24.0;
+
+
+
+// ==================== FUNCTIONS ====================
+/// One row of a drop-down list: as wide as the list, text padded and centred vertically by its capitals, a fill on hover and the accent when selected.
+pub(crate) fn list_row(ui: &mut Ui, text: &str, selected: bool) -> Response {
+  let colors = palette(ui);
+  let color = if selected {
+    colors.on_accent
+  } else {
+    colors.text_strong
+  };
+  let font = TextStyle::Button.resolve(ui.style());
+  let (_, text_width) = icons::label_layout(ui.painter(), None, text, &font, color);
+  let width = ui.available_width().max(text_width + (2.0 * LIST_ROW_PADDING));
+  let (rect, response) = ui.allocate_exact_size(Vec2::new(width, LIST_ROW_HEIGHT), Sense::click());
+
+  let fill = if selected {
+    colors.accent
+  } else if response.hovered() {
+    colors.control_hover
+  } else {
+    Color32::TRANSPARENT
+  };
+  ui.painter().rect_filled(rect, Theme::get(ui.ctx()).radius_small, fill);
+  icons::paint_label(ui.painter(), rect.shrink2(Vec2::new(LIST_ROW_PADDING, 0.0)), Align::Min, None, text, &font, color);
+  response
+}
+
+
+/// Button that opens a [`Select`] or [`Combobox`]: the current value on the left, a caret on the right, both centred vertically. At least `width` wide.
+fn picker_button(ui: &mut Ui, text: &str, width: f32) -> Response {
+  let colors = palette(ui);
+  let theme = Theme::get(ui.ctx());
+  let font = TextStyle::Button.resolve(ui.style());
+  let (_, text_width) = icons::label_layout(ui.painter(), None, text, &font, colors.text_strong);
+  let caret_size = theme.icon_size * 0.85;
+  let width = width.max(text_width + caret_size + (3.0 * LIST_ROW_PADDING));
+  let (rect, response) = ui.allocate_exact_size(Vec2::new(width, PICKER_HEIGHT), Sense::click());
+
+  let fill = if response.is_pointer_button_down_on() {
+    colors.control_active
+  } else if response.hovered() {
+    colors.control_hover
+  } else {
+    colors.control
+  };
+  let painter = ui.painter();
+  painter.rect_filled(rect, theme.radius_small, fill);
+  let inner = rect.shrink2(Vec2::new(LIST_ROW_PADDING, 0.0));
+  icons::paint_label(painter, inner, Align::Min, None, text, &font, colors.text_strong);
+  icons::paint_label(painter, inner, Align::Max, Some((CARET_DOWN, caret_size)), "", &font, colors.text);
+  response
+}
+
+
+
+// ==================== STRUCTS ====================
+/// Single-line text field with an optional icon and placeholder.
+#[must_use = "add it with `ui.add(input)`"]
+pub struct TextInput<'a> {
+  text: &'a mut String,
+  placeholder: String,
+  icon: Option<&'static str>,
+  width: Option<f32>,
+  password: bool,
+}
+
+
+impl<'a> TextInput<'a> {
+  /// Height of the field \[px\].
+  const HEIGHT: f32 = 28.0;
+  /// Space between the edges and the icon or text \[px\].
+  const PADDING: f32 = 8.0;
+
+
+  pub fn new(text: &'a mut String) -> Self {
+    TextInput {
+      text,
+      placeholder: String::new(),
+      icon: None,
+      width: None,
+      password: false,
+    }
+  }
+
+
+  /// Grey text shown while the field is empty.
+  pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+    self.placeholder = placeholder.into();
+    self
+  }
+
+
+  /// Icon inside the field, on the left (e.g. `icons::MAGNIFYING_GLASS`).
+  pub fn icon(mut self, icon: &'static str) -> Self {
+    self.icon = Some(icon);
+    self
+  }
+
+
+  /// Field width \[px\]; the available width by default.
+  pub fn width(mut self, width: f32) -> Self {
+    self.width = Some(width);
+    self
+  }
+
+
+  /// Hides the characters.
+  pub fn password(mut self) -> Self {
+    self.password = true;
+    self
+  }
+}
+
+
+impl Widget for TextInput<'_> {
+  fn ui(self, ui: &mut Ui) -> Response {
+    let colors = palette(ui);
+    let theme = Theme::get(ui.ctx());
+    let width = self.width.unwrap_or(ui.available_width());
+
+    // Fixed-height box painted by hand; the icon and the text are centred vertically in it.
+    let (rect, background) = ui.allocate_exact_size(Vec2::new(width, TextInput::HEIGHT), egui::Sense::click());
+    ui.painter().rect_filled(rect, theme.radius_small, colors.background);
+    let text_left = match self.icon {
+      Some(icon) => {
+        let center = egui::pos2(rect.left() + TextInput::PADDING + (theme.icon_size / 2.0), rect.center().y);
+        crate::icons::paint(ui.painter(), center, icon, theme.icon_size * 0.9, colors.text_weak);
+        rect.left() + (2.0 * TextInput::PADDING) + theme.icon_size
+      }
+      None => rect.left() + TextInput::PADDING,
+    };
+    // egui centres the text's line box; moved down so its capitals sit on the middle line, level with the icon.
+    let shift = icons::cap_offset(ui.painter(), &TextStyle::Body.resolve(ui.style()));
+    let text_rect = egui::Rect::from_min_max(egui::pos2(text_left, rect.top() + shift), egui::pos2(rect.right() - TextInput::PADDING, rect.bottom() + shift));
+
+    let edit = egui::TextEdit::singleline(self.text)
+      .hint_text(self.placeholder)
+      .password(self.password)
+      .frame(egui::Frame::NONE)
+      .margin(egui::Margin::ZERO)
+      .align(egui::Align2::LEFT_CENTER)
+      .min_size(text_rect.size())
+      .desired_width(text_rect.width());
+    let response = ui.put(text_rect, edit);
+
+    // The whole box behaves like the text field: text cursor on hover, focus on click.
+    if background.hovered() {
+      ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+    }
+    if background.clicked() {
+      response.request_focus();
+    }
+
+    let border = if response.has_focus() {
+      egui::Stroke::new(1.5, colors.accent)
+    } else {
+      egui::Stroke::new(1.0, colors.border)
+    };
+    ui.painter().rect_stroke(rect, theme.radius_small, border, egui::StrokeKind::Inside);
+
+    response
+  }
+}
+
+
+/// Number field with − / + steppers. The value can be stored in one unit and shown in another with [`NumberInput::scale`].
+#[must_use = "add it with `ui.add(number_input)`"]
+pub struct NumberInput<'a> {
+  value: &'a mut f64,
+  scale: f64,
+  range: RangeInclusive<f64>,
+  step: f64,
+  decimals: Option<usize>,
+  unit: String,
+  steppers: bool,
+}
+
+
+impl<'a> NumberInput<'a> {
+  pub fn new(value: &'a mut f64) -> Self {
+    NumberInput {
+      value,
+      scale: 1.0,
+      range: f64::NEG_INFINITY..=f64::INFINITY,
+      step: 1.0,
+      decimals: None,
+      unit: String::new(),
+      steppers: true,
+    }
+  }
+
+
+  /// Shown value = stored value × `scale` (e.g. 1000 to show metres as millimetres).
+  pub fn scale(mut self, scale: f64) -> Self {
+    self.scale = scale;
+    self
+  }
+
+
+  /// Allowed range, in the shown unit.
+  pub fn range(mut self, range: RangeInclusive<f64>) -> Self {
+    self.range = range;
+    self
+  }
+
+
+  /// Change of one stepper click, in the shown unit. Dragging changes it by a tenth of this per pixel.
+  pub fn step(mut self, step: f64) -> Self {
+    self.step = step;
+    self
+  }
+
+
+  pub fn decimals(mut self, decimals: usize) -> Self {
+    self.decimals = Some(decimals);
+    self
+  }
+
+
+  /// Unit shown after the number, e.g. `"mm"`.
+  pub fn unit(mut self, unit: impl Into<String>) -> Self {
+    self.unit = unit.into();
+    self
+  }
+
+
+  /// Hides the − / + buttons.
+  pub fn without_steppers(mut self) -> Self {
+    self.steppers = false;
+    self
+  }
+}
+
+
+impl Widget for NumberInput<'_> {
+  fn ui(self, ui: &mut Ui) -> Response {
+    let NumberInput { value, scale, range, step, decimals, unit, steppers } = self;
+    let (min, max) = (*range.start(), *range.end());
+    let suffix = if unit.is_empty() {
+      String::new()
+    } else {
+      format!(" {unit}")
+    };
+
+    ui.horizontal(|ui| {
+      ui.spacing_mut().item_spacing.x = 2.0;
+      let stepper = |ui: &mut Ui, icon: &str| ui.add(egui::Button::new(RichText::new(icon).size(11.0)).min_size(Vec2::splat(20.0)));
+
+      let mut change = 0.0;
+      let mut response = None;
+      if steppers {
+        let minus = stepper(ui, MINUS);
+        if minus.clicked() {
+          change = -step;
+        }
+        response = Some(minus);
+      }
+
+      let mut drag = egui::DragValue::from_get_set(|new| {
+          if let Some(new) = new {
+            *value = new / scale;
+          }
+          *value * scale
+        })
+        .range(range.clone())
+        .speed(step / 10.0)
+        .suffix(suffix);
+      if let Some(decimals) = decimals {
+        drag = drag.fixed_decimals(decimals);
+      }
+      let drag_response = ui.add(drag);
+      response = Some(match response {
+        Some(previous) => previous | drag_response,
+        None => drag_response,
+      });
+
+      if steppers {
+        let plus = stepper(ui, PLUS);
+        if plus.clicked() {
+          change = step;
+        }
+        response = response.map(|previous| previous | plus);
+      }
+
+      let mut response = response.expect("the drag value is always added");
+      if change != 0.0 {
+        *value = (((*value * scale) + change).clamp(min, max)) / scale;
+        response.mark_changed();
+      }
+
+      response
+    })
+    .inner
+  }
+}
+
+
+/// Slider with an optional label above it and a unit after the value.
+#[must_use = "add it with `ui.add(slider)`"]
+pub struct Slider<'a> {
+  value: &'a mut f64,
+  range: RangeInclusive<f64>,
+  label: Option<String>,
+  unit: String,
+  decimals: Option<usize>,
+}
+
+
+impl<'a> Slider<'a> {
+  pub fn new(value: &'a mut f64, range: RangeInclusive<f64>) -> Self {
+    Slider {
+      value,
+      range,
+      label: None,
+      unit: String::new(),
+      decimals: None,
+    }
+  }
+
+
+  pub fn label(mut self, label: impl Into<String>) -> Self {
+    self.label = Some(label.into());
+    self
+  }
+
+
+  pub fn unit(mut self, unit: impl Into<String>) -> Self {
+    self.unit = unit.into();
+    self
+  }
+
+
+  pub fn decimals(mut self, decimals: usize) -> Self {
+    self.decimals = Some(decimals);
+    self
+  }
+}
+
+
+impl Widget for Slider<'_> {
+  fn ui(self, ui: &mut Ui) -> Response {
+    ui.vertical(|ui| {
+      if let Some(label) = self.label {
+        ui.label(label);
+      }
+      let mut slider = egui::Slider::new(self.value, self.range);
+      if !self.unit.is_empty() {
+        slider = slider.suffix(format!(" {}", self.unit));
+      }
+      if let Some(decimals) = self.decimals {
+        slider = slider.fixed_decimals(decimals);
+      }
+      ui.add(slider)
+    })
+    .inner
+  }
+}
+
+
+/// Checkbox with an optional description in weak text under the label.
+#[must_use = "add it with `ui.add(checkbox)`"]
+pub struct Checkbox<'a> {
+  value: &'a mut bool,
+  label: String,
+  description: Option<String>,
+}
+
+
+impl<'a> Checkbox<'a> {
+  pub fn new(value: &'a mut bool, label: impl Into<String>) -> Self {
+    Checkbox {
+      value,
+      label: label.into(),
+      description: None,
+    }
+  }
+
+
+  pub fn description(mut self, description: impl Into<String>) -> Self {
+    self.description = Some(description.into());
+    self
+  }
+}
+
+
+impl Widget for Checkbox<'_> {
+  fn ui(self, ui: &mut Ui) -> Response {
+    ui.vertical(|ui| {
+      let response = ui.checkbox(self.value, self.label);
+      if let Some(description) = self.description {
+        // Indented to line up with the label text, past the box.
+        ui.horizontal(|ui| {
+          ui.add_space(ui.spacing().icon_width + ui.spacing().icon_spacing);
+          ui.weak(description);
+        });
+      }
+      response
+    })
+    .inner
+  }
+}
+
+
+/// Drop-down choice among fixed options. `T` is usually an enum.
+#[must_use = "add it with `ui.add(select)`"]
+pub struct Select<'a, T: PartialEq + Clone> {
+  id_salt: egui::IdSalt,
+  value: &'a mut T,
+  options: &'a [(T, &'a str)],
+  width: Option<f32>,
+}
+
+
+impl<'a, T: PartialEq + Clone> Select<'a, T> {
+  /// `id_salt` must be unique among the selects of the same parent.
+  pub fn new(id_salt: impl egui::AsIdSalt, value: &'a mut T, options: &'a [(T, &'a str)]) -> Self {
+    Select {
+      id_salt: egui::IdSalt::new(id_salt),
+      value,
+      options,
+      width: None,
+    }
+  }
+
+
+  pub fn width(mut self, width: f32) -> Self {
+    self.width = Some(width);
+    self
+  }
+}
+
+
+impl<T: PartialEq + Clone> Widget for Select<'_, T> {
+  fn ui(self, ui: &mut Ui) -> Response {
+    let selected = self.options.iter().find(|(option, _)| option == self.value).map_or("", |(_, label)| *label);
+    let width = self.width.unwrap_or(ui.spacing().combo_width);
+    let mut response = ui.push_id(self.id_salt, |ui| picker_button(ui, selected, width)).inner;
+
+    let mut changed = false;
+    egui::Popup::menu(&response).width(response.rect.width()).show(|ui| {
+      ui.spacing_mut().item_spacing.y = LIST_ROW_GAP;
+      for (option, label) in self.options {
+        if list_row(ui, label, option == self.value).clicked() {
+          *self.value = option.clone();
+          changed = true;
+        }
+      }
+    });
+
+    if changed {
+      response.mark_changed();
+    }
+    response
+  }
+}
+
+
+/// Searchable drop-down: typing in the popup filters the options. `selected` is an index into `options`.
+#[must_use = "add it with `ui.add(combobox)`"]
+pub struct Combobox<'a> {
+  id_salt: egui::IdSalt,
+  selected: &'a mut usize,
+  options: &'a [String],
+  width: f32,
+  placeholder: String,
+}
+
+
+impl<'a> Combobox<'a> {
+  /// Most options listed at once; the rest scroll.
+  const LIST_HEIGHT: f32 = 220.0;
+
+
+  pub fn new(id_salt: impl egui::AsIdSalt, selected: &'a mut usize, options: &'a [String]) -> Self {
+    Combobox {
+      id_salt: egui::IdSalt::new(id_salt),
+      selected,
+      options,
+      width: 200.0,
+      placeholder: "Search…".into(),
+    }
+  }
+
+
+  pub fn width(mut self, width: f32) -> Self {
+    self.width = width;
+    self
+  }
+
+
+  pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+    self.placeholder = placeholder.into();
+    self
+  }
+}
+
+
+impl Widget for Combobox<'_> {
+  fn ui(self, ui: &mut Ui) -> Response {
+    let current = self.options.get(*self.selected).map_or("", String::as_str);
+    let mut response = ui.push_id(self.id_salt, |ui| picker_button(ui, current, self.width)).inner;
+
+    // The filter text lives in egui's memory while the popup is open.
+    let filter_id = response.id.with("filter");
+    let mut changed = false;
+
+    egui::Popup::menu(&response)
+      .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+      .width(response.rect.width())
+      .show(|ui| {
+        let mut filter: String = ui.data(|data| data.get_temp(filter_id)).unwrap_or_default();
+        let edit = ui.add(TextInput::new(&mut filter).icon(MAGNIFYING_GLASS).placeholder(self.placeholder.as_str()));
+        edit.request_focus();
+        ui.separator();
+
+        let needle = filter.to_lowercase();
+        egui::ScrollArea::vertical().max_height(Self::LIST_HEIGHT).show(ui, |ui| {
+          ui.spacing_mut().item_spacing.y = LIST_ROW_GAP;
+          for (index, option) in self.options.iter().enumerate() {
+            if !option.to_lowercase().contains(&needle) {
+              continue;
+            }
+            if list_row(ui, option, index == *self.selected).clicked() {
+              *self.selected = index;
+              changed = true;
+              ui.close();
+            }
+          }
+        });
+
+        ui.data_mut(|data| data.insert_temp(filter_id, filter));
+      });
+
+    if changed {
+      ui.data_mut(|data| data.remove::<String>(filter_id));
+      response.mark_changed();
+    }
+    response
+  }
+}

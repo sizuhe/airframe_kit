@@ -1,0 +1,600 @@
+//! 2D charts: [`Chart2D`], a themed wrapper of [`egui_plot`] for lines, scatter points and bars, with zoom, pan, legend and axis labels.
+//!
+//! Series take their colours from the theme ([`Palette::series`](crate::Palette::series)) unless one is given. For anything this wrapper does not cover, use `egui_plot` directly: it is re-exported as [`plot`].
+//!
+//! Every chart has four small buttons, shown while the pointer is over it. At the bottom left, μ and σ draw each series' mean (dashed line) and ±1σ band; the legend lists them under their series, in its colour, as "μ = …" and "σ = …". At the bottom right, the PDF button saves the chart as it is on screen at that moment (a picture, through the system's save dialog, without the buttons), and ⓘ lists the mouse and keyboard controls. `.statistics(false)`, `.export(false)` and `.help(false)` remove them. Hovering shows the nearest point with the series name in bold.
+//!
+//! The legend is Airframe's own: each entry's symbol looks like what it names (a line, a point, a bar, a dashed mean line, a translucent band). Clicking an entry hides or shows it, Alt + click shows only it.
+//!
+//! For real-time data, pass the points by reference (`.line("Signal", &samples)`), so they are not copied every frame. Line series sorted by x with many more points than the plot has pixel columns are drawn from the lowest and highest point of each column: the line looks the same, peaks included, and a 100 000-point series costs about as much as a few thousand points.
+//!
+//! ```ignore
+//! Chart2D::new("field")
+//!   .title("Field along the axis").x_label("z [mm]").y_label("B [µT]")
+//!   .line("Interior", points)
+//!   .show(ui);
+//! ```
+
+
+
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashSet;
+
+use eframe::egui;
+use egui::{Color32, Painter, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, TextStyle, Ui, Vec2};
+use egui_plot::LineStyle;
+
+pub use egui_plot as plot;
+
+use crate::buttons::IconButton;
+use crate::overlay::{CORNER_BUTTON, CORNER_GAP, CORNER_MARGIN, PdfExport, corner_buttons, format_value, hover_box};
+use crate::theme::{Theme, palette, tint};
+
+
+
+
+
+// ==================== CONSTANTS ====================
+/// Line series are reduced when they have more than this many points per pixel column in view.
+const DECIMATION_FACTOR: usize = 4;
+
+/// Opacity of the ±1σ band and of bar fills (0 to 1, the bars' as egui_plot draws them).
+const STD_BAND_ALPHA: f32 = 0.14;
+const BAR_FILL_ALPHA: f32 = 0.2;
+
+/// Dashes of the mean line \[px\] (egui_plot's `dashed_dense`: 5 px dashes, gaps 0.618 of that).
+const DASH_LENGTH: f32 = 5.0;
+const DASH_GAP: f32 = 3.1;
+
+/// Legend: distance from the plot's top-right corner, inner padding, width of the symbols and gap to the text \[px\]; opacity of its background and of the symbols of hidden entries (0 to 1).
+const LEGEND_MARGIN: f32 = 6.0;
+const LEGEND_PADDING: Vec2 = Vec2::new(8.0, 4.0);
+const LEGEND_SYMBOL: f32 = 18.0;
+const LEGEND_GAP: f32 = 6.0;
+const LEGEND_ALPHA: f32 = 0.85;
+const HIDDEN_ALPHA: f32 = 0.3;
+
+/// Labels of the statistics buttons: the usual symbols of the mean and the standard deviation.
+const MEAN_SYMBOL: &str = "μ";
+const STD_SYMBOL: &str = "σ";
+
+/// Controls listed by the help button: for charts that can move, for the legend, and for the statistics buttons when shown (the PDF line is added with the button).
+const HELP_MOVING: [(&str, &str); 9] = [
+  ("Left drag", "move the view"),
+  ("Scroll", "move up and down"),
+  ("Shift + scroll", "move sideways"),
+  ("Ctrl + scroll", "zoom"),
+  ("Ctrl + Shift + scroll", "zoom the x axis only"),
+  ("Ctrl + Alt + scroll", "zoom the y axis only"),
+  ("Left drag on an axis", "zoom that axis"),
+  ("Right drag", "zoom into a box"),
+  ("Double click", "fit the data again"),
+];
+const HELP_LEGEND: [(&str, &str); 2] = [("Click a legend entry", "hide or show it"), ("Alt + click an entry", "show only it (again: all)")];
+const HELP_STATISTICS: (&str, &str) = ("μ / σ", "show the mean / the ±1 std band");
+
+
+
+// ==================== FUNCTIONS ====================
+/// Points of a line sorted by x, reduced to the lowest and highest point of each of `columns` columns of `x_range`, in x order, plus the points just outside the range (so the line reaches the edges). Unchanged when there are few points in view.
+fn decimate(points: &[[f64; 2]], x_range: (f64, f64), columns: usize) -> Vec<[f64; 2]> {
+  let start = points.partition_point(|point| point[0] < x_range.0).saturating_sub(1);
+  let end = (points.partition_point(|point| point[0] <= x_range.1) + 1).min(points.len());
+  let visible = &points[start..end];
+  if visible.len() <= (DECIMATION_FACTOR * columns) {
+    return visible.to_vec();
+  }
+
+  // Right edge of the column of `x`: computed only when a column ends, so each point costs one comparison.
+  let column_width = (x_range.1 - x_range.0) / columns as f64;
+  let column_end = |x: f64| x_range.0 + ((((x - x_range.0) / column_width).floor() + 1.0) * column_width);
+  let mut reduced = Vec::with_capacity((2 * columns) + 4);
+  // Lowest and highest point of a finished column, in x order so the line does not double back.
+  let mut push = |low: usize, high: usize| {
+    reduced.push(visible[low.min(high)]);
+    if low != high {
+      reduced.push(visible[low.max(high)]);
+    }
+  };
+
+  let (mut end, mut low, mut high) = (column_end(visible[0][0]), 0, 0);
+  for (index, point) in visible.iter().enumerate().skip(1) {
+    if point[0] >= end {
+      push(low, high);
+      (end, low, high) = (column_end(point[0]), index, index);
+    } else if point[1] < visible[low][1] {
+      low = index;
+    } else if point[1] > visible[high][1] {
+      high = index;
+    }
+  }
+  push(low, high);
+  reduced
+}
+
+
+
+/// Draws a legend symbol in `rect`, looking like its item on the chart.
+fn paint_symbol(painter: &Painter, rect: Rect, symbol: Symbol, color: Color32) {
+  let (left, right) = (Pos2::new(rect.left(), rect.center().y), Pos2::new(rect.right(), rect.center().y));
+  match symbol {
+    Symbol::Line => {
+      painter.line_segment([left, right], Stroke::new(2.0, color));
+    }
+    Symbol::Points => {
+      painter.circle_filled(rect.center(), 3.0, color);
+    }
+    Symbol::Bars => {
+      let bar = Rect::from_center_size(rect.center(), Vec2::splat(10.0));
+      painter.rect(bar, 0.0, color.linear_multiply(BAR_FILL_ALPHA), Stroke::new(1.0, color), StrokeKind::Inside);
+    }
+    Symbol::Dashed => {
+      painter.extend(Shape::dashed_line(&[left, right], Stroke::new(1.5, color), DASH_LENGTH, DASH_GAP));
+    }
+    Symbol::Band => {
+      painter.rect_filled(Rect::from_center_size(rect.center(), Vec2::new(rect.width(), 10.0)), 0.0, tint(color, STD_BAND_ALPHA));
+    }
+  }
+}
+
+
+/// Draws the legend in the top-right corner of `area`. Clicking an entry hides or shows it; Alt + click shows only it, or all of them again when it already was alone. Returns the key of the entry under the pointer and the legend's rectangle.
+fn show_legend(ui: &Ui, id: egui::Id, area: Rect, entries: &[LegendEntry], hidden: &mut HashSet<String>) -> (Option<String>, Rect) {
+  let colors = palette(ui);
+  let painter = ui.painter_at(area);
+  let font = TextStyle::Body.resolve(ui.style());
+  let galleys: Vec<_> = entries.iter().map(|entry| painter.layout_no_wrap(entry.label.clone(), font.clone(), colors.text)).collect();
+  let row_height = galleys.iter().map(|galley| galley.size().y).fold(0.0, f32::max);
+  let text_width = galleys.iter().map(|galley| galley.size().x).fold(0.0, f32::max);
+  let size = Vec2::new(LEGEND_SYMBOL + LEGEND_GAP + text_width, row_height * entries.len() as f32) + (2.0 * LEGEND_PADDING);
+  let rect = Rect::from_min_size(Pos2::new(area.right() - LEGEND_MARGIN - size.x, area.top() + LEGEND_MARGIN), size);
+  painter.rect(rect, Theme::get(ui.ctx()).radius_small, colors.surface.gamma_multiply(LEGEND_ALPHA), Stroke::new(1.0, colors.border), StrokeKind::Inside);
+
+  let mut hovered = None;
+  let mut row = Rect::from_min_size(rect.min + LEGEND_PADDING, Vec2::new(size.x - (2.0 * LEGEND_PADDING.x), row_height));
+  for (entry, galley) in entries.iter().zip(galleys) {
+    let response = ui.interact(row, id.with(&entry.key), Sense::click());
+    if response.clicked() {
+      if ui.input(|input| input.modifiers.alt) {
+        let alone = entries.iter().all(|other| (other.key == entry.key) || hidden.contains(&other.key));
+        hidden.clear();
+        if !alone {
+          hidden.extend(entries.iter().filter(|other| other.key != entry.key).map(|other| other.key.clone()));
+        }
+      } else if !hidden.remove(&entry.key) {
+        hidden.insert(entry.key.clone());
+      }
+      ui.ctx().request_repaint();
+    }
+
+    let (symbol_color, text_color) = match (hidden.contains(&entry.key), response.hovered()) {
+      (true, _) => (entry.color.gamma_multiply(HIDDEN_ALPHA), colors.text_weak),
+      (false, true) => (entry.color, colors.text_strong),
+      (false, false) => (entry.color, colors.text),
+    };
+    paint_symbol(&painter, Rect::from_min_size(row.min, Vec2::new(LEGEND_SYMBOL, row_height)), entry.symbol, symbol_color);
+    painter.galley_with_override_text_color(Pos2::new(row.left() + LEGEND_SYMBOL + LEGEND_GAP, row.top()), galley, text_color);
+    if response.hovered() {
+      hovered = Some(entry.key.clone());
+    }
+    row = row.translate(Vec2::new(0.0, row_height));
+  }
+  (hovered, rect)
+}
+
+
+
+// ==================== STRUCTS ====================
+/// Mean and standard deviation of a series' y values. The standard deviation is the sample one (divided by n − 1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Statistics {
+  pub count: usize,
+  pub mean: f64,
+  pub std_dev: f64,
+}
+
+
+impl Statistics {
+  /// Statistics of the finite values; `None` when there are none. Two passes over the values (the second for the deviations from the mean, which keeps σ accurate), without copying them.
+  pub fn of(values: impl Iterator<Item = f64> + Clone) -> Option<Statistics> {
+    let finite = values.filter(|value| value.is_finite());
+    let (count, sum) = finite.clone().fold((0_usize, 0.0), |(count, sum), value| (count + 1, sum + value));
+    if count == 0 {
+      return None;
+    }
+    let mean = sum / count as f64;
+    let squares: f64 = finite.map(|value| (value - mean).powf(2.0)).sum();
+    let variance = if count > 1 {
+      squares / (count - 1) as f64
+    } else {
+      0.0
+    };
+    Some(Statistics { count, mean, std_dev: variance.sqrt() })
+  }
+}
+
+
+/// What the plot reported under the pointer this frame, for Airframe's own hover box.
+struct Hover {
+  series: Option<String>,
+  x: f64,
+  y: f64,
+}
+
+
+/// What a legend entry's symbol looks like: the way its item is drawn.
+#[derive(Clone, Copy)]
+enum Symbol {
+  Line,
+  Points,
+  Bars,
+  /// Dashed line (a mean).
+  Dashed,
+  /// Translucent band (±1σ).
+  Band,
+}
+
+
+/// One row of the legend. The key stays the same while the label may show changing values.
+struct LegendEntry {
+  key: String,
+  label: String,
+  color: Color32,
+  symbol: Symbol,
+}
+
+
+/// Kind of a data series.
+enum SeriesKind {
+  Line,
+  Scatter,
+  /// Bars of this width, in x units.
+  Bars(f64),
+}
+
+
+/// One named data series.
+struct Series<'a> {
+  name: String,
+  points: Cow<'a, [[f64; 2]]>,
+  kind: SeriesKind,
+  color: Option<Color32>,
+}
+
+
+/// 2D chart of lines, scatter points and bars.
+#[must_use = "call `.show(ui)`"]
+pub struct Chart2D<'a> {
+  id: egui::IdSalt,
+  title: Option<String>,
+  x_label: Option<String>,
+  y_label: Option<String>,
+  height: Option<f32>,
+  equal_aspect: bool,
+  legend: bool,
+  interactive: bool,
+  statistics: bool,
+  help: bool,
+  export: bool,
+  series: Vec<Series<'a>>,
+}
+
+
+impl<'a> Chart2D<'a> {
+  /// `id_salt` must be unique among the charts of the same parent; it keeps the zoom and pan between frames.
+  pub fn new(id_salt: impl egui::AsIdSalt) -> Self {
+    Chart2D {
+      id: egui::IdSalt::new(id_salt),
+      title: None,
+      x_label: None,
+      y_label: None,
+      height: None,
+      equal_aspect: false,
+      legend: true,
+      interactive: true,
+      statistics: true,
+      help: true,
+      export: true,
+      series: Vec::new(),
+    }
+  }
+
+
+  /// Heading above the chart.
+  pub fn title(mut self, title: impl Into<String>) -> Self {
+    self.title = Some(title.into());
+    self
+  }
+
+
+  /// Axis label, with the unit in brackets, e.g. `"z [mm]"`.
+  pub fn x_label(mut self, label: impl Into<String>) -> Self {
+    self.x_label = Some(label.into());
+    self
+  }
+
+
+  pub fn y_label(mut self, label: impl Into<String>) -> Self {
+    self.y_label = Some(label.into());
+    self
+  }
+
+
+  /// Chart height \[px\]; the remaining height by default.
+  pub fn height(mut self, height: f32) -> Self {
+    self.height = Some(height);
+    self
+  }
+
+
+  /// Same scale on both axes (circles look round).
+  pub fn equal_aspect(mut self) -> Self {
+    self.equal_aspect = true;
+    self
+  }
+
+
+  /// Hides the legend.
+  pub fn without_legend(mut self) -> Self {
+    self.legend = false;
+    self
+  }
+
+
+  /// Fixed view: no zoom, pan or box selection.
+  pub fn static_view(mut self) -> Self {
+    self.interactive = false;
+    self
+  }
+
+
+  /// Shows or hides the μ and σ buttons, which draw each series' mean and ±1σ band (shown by default).
+  pub fn statistics(mut self, statistics: bool) -> Self {
+    self.statistics = statistics;
+    self
+  }
+
+
+  /// Shows or hides the ⓘ button that lists the mouse controls (shown by default).
+  pub fn help(mut self, help: bool) -> Self {
+    self.help = help;
+    self
+  }
+
+
+  /// Shows or hides the PDF button that saves the chart as it is on screen (shown by default).
+  pub fn export(mut self, export: bool) -> Self {
+    self.export = export;
+    self
+  }
+
+
+  fn add(mut self, name: impl Into<String>, points: impl Into<Cow<'a, [[f64; 2]]>>, kind: SeriesKind) -> Self {
+    self.series.push(Series { name: name.into(), points: points.into(), kind, color: None });
+    self
+  }
+
+
+  /// Line through `points` ([x, y]).
+  pub fn line(self, name: impl Into<String>, points: impl Into<Cow<'a, [[f64; 2]]>>) -> Self {
+    self.add(name, points, SeriesKind::Line)
+  }
+
+
+  /// Unconnected points.
+  pub fn scatter(self, name: impl Into<String>, points: impl Into<Cow<'a, [[f64; 2]]>>) -> Self {
+    self.add(name, points, SeriesKind::Scatter)
+  }
+
+
+  /// One bar per point ([x, height]), `width` wide in x units.
+  pub fn bars(self, name: impl Into<String>, points: impl Into<Cow<'a, [[f64; 2]]>>, width: f64) -> Self {
+    self.add(name, points, SeriesKind::Bars(width))
+  }
+
+
+  /// Colour of the series added last (instead of the theme's next series colour).
+  pub fn color(mut self, color: Color32) -> Self {
+    if let Some(series) = self.series.last_mut() {
+      series.color = Some(color);
+    }
+    self
+  }
+
+
+  pub fn show(self, ui: &mut Ui) -> Response {
+    let colors = palette(ui);
+    let theme = Theme::get(ui.ctx());
+
+    let title = self.title.clone();
+
+    // egui_plot's hover label is plain text: it only reports what is under the pointer, and Airframe draws the box (series name in bold).
+    let x_name = self.x_label.clone().unwrap_or_else(|| "x".into());
+    let y_name = self.y_label.clone().unwrap_or_else(|| "y".into());
+    let hover: RefCell<Option<Hover>> = RefCell::new(None);
+    let label_formatter = |position: &egui_plot::HoverPosition<'_>| {
+      let (series, point) = match position {
+        egui_plot::HoverPosition::NearDataPoint { plot_name, position, .. } => (Some(plot_name.to_string()), *position),
+        egui_plot::HoverPosition::Elsewhere { position } => (None, *position),
+      };
+      *hover.borrow_mut() = Some(Hover { series, x: point.x, y: point.y });
+      None
+    };
+
+    let plot_id = ui.make_persistent_id(self.id);
+    let mut export = PdfExport::load(ui, plot_id, "chart.pdf");
+    // While the screenshot is taken, the chart is drawn without anything that follows the pointer.
+    let capturing = export.capturing;
+    // Mean and ±1σ band, switched on and off with the μ and σ buttons.
+    let shown_id = plot_id.with("airframe_statistics");
+    let (show_mean, show_std) = if self.statistics {
+      ui.data(|data| data.get_temp::<(bool, bool)>(shown_id)).unwrap_or_default()
+    } else {
+      (false, false)
+    };
+    // Legend entries hidden by a click, and the one under the pointer last frame (its item is highlighted).
+    let hidden_id = plot_id.with("airframe_hidden");
+    let hovered_id = plot_id.with("airframe_legend_hovered");
+    let mut hidden: HashSet<String> = ui.data(|data| data.get_temp(hidden_id)).unwrap_or_default();
+    let hovered: Option<String> = ui.data(|data| data.get_temp(hovered_id)).flatten();
+    let mut entries: Vec<LegendEntry> = Vec::new();
+
+    let mut chart = egui_plot::Plot::new(self.id).height(self.height.unwrap_or(ui.available_height())).label_formatter(label_formatter);
+    if capturing {
+      chart = chart.show_x(false).show_y(false);
+    }
+    if let Some(label) = self.x_label {
+      chart = chart.x_axis_label(label);
+    }
+    if let Some(label) = self.y_label {
+      chart = chart.y_axis_label(label);
+    }
+    if self.equal_aspect {
+      chart = chart.data_aspect(1.0);
+    }
+    if !self.interactive {
+      chart = chart.allow_zoom(false).allow_drag(false).allow_scroll(false).allow_boxed_zoom(false).allow_axis_zoom_drag(false);
+    }
+
+    let help = self.help;
+    let interactive = self.interactive;
+    let shown = |key: &str| !hidden.contains(key);
+    let highlighted = |key: &str| hovered.as_deref() == Some(key);
+    // Title and plot (with axes and legend) in one scope: its rectangle is what a PDF export captures.
+    let egui::InnerResponse { inner: plot, response: whole } = ui.scope(|ui| {
+      if let Some(title) = &title {
+        ui.label(RichText::new(title).size(theme.heading_size).strong().color(colors.text_strong));
+      }
+      chart.show(ui, |plot_ui| {
+        // Visible x range: the whole data while the plot follows the data, otherwise what the user zoomed to.
+        let (bounds, follows_data) = (plot_ui.plot_bounds(), plot_ui.auto_bounds().x);
+        let columns = (plot_ui.response().rect.width() * plot_ui.ctx().pixels_per_point()).max(1.0) as usize;
+
+        for (index, series) in self.series.into_iter().enumerate() {
+          let color = series.color.unwrap_or(colors.series(index));
+          let name = series.name.clone();
+          let mut add_entry = |key: String, label: String, symbol: Symbol| {
+            if !entries.iter().any(|entry| entry.key == key) {
+              entries.push(LegendEntry { key, label, color, symbol });
+            }
+          };
+          let symbol = match series.kind {
+            SeriesKind::Line => Symbol::Line,
+            SeriesKind::Scatter => Symbol::Points,
+            SeriesKind::Bars(_) => Symbol::Bars,
+          };
+          add_entry(name.clone(), name.clone(), symbol);
+
+          // Statistics under the data: ±1σ band over the series' x range, mean line across the plot, each with its value in the legend.
+          let statistics = if show_mean || show_std {
+            Statistics::of(series.points.iter().map(|point| point[1]))
+          } else {
+            None
+          };
+          if let Some(statistics) = statistics {
+            if show_mean {
+              let key = format!("{name} mean");
+              if shown(&key) {
+                let mean = egui_plot::HLine::new(key.clone(), statistics.mean).id(("airframe_mean", index)).color(color).width(1.5).style(LineStyle::dashed_dense());
+                plot_ui.hline(mean.highlight(highlighted(&key)));
+              }
+              add_entry(key, format!("μ = {}", format_value(statistics.mean)), Symbol::Dashed);
+            }
+            if show_std {
+              let key = format!("{name} ±1σ");
+              if shown(&key) {
+                let (x_min, x_max) = series.points.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), point| (min.min(point[0]), max.max(point[0])));
+                let (low, high) = (statistics.mean - statistics.std_dev, statistics.mean + statistics.std_dev);
+                let band = egui_plot::Polygon::new(key.clone(), vec![[x_min, low], [x_max, low], [x_max, high], [x_min, high]]).id(("airframe_band", index));
+                plot_ui.polygon(band.fill_color(tint(color, STD_BAND_ALPHA)).stroke(Stroke::new(0.0, color)).allow_hover(false).highlight(highlighted(&key)));
+              }
+              add_entry(key, format!("σ = {}", format_value(statistics.std_dev)), Symbol::Band);
+            }
+          }
+
+          if !shown(&name) {
+            continue;
+          }
+          let highlight = highlighted(&name);
+          match series.kind {
+            SeriesKind::Line => {
+              let points = &series.points;
+              let sorted = points.windows(2).all(|pair| pair[0][0] <= pair[1][0]);
+              let points = match (points.first(), points.last()) {
+                (Some(first), Some(last)) if sorted && (points.len() > (DECIMATION_FACTOR * columns)) => {
+                  let x_range = if follows_data { (first[0], last[0]) } else { (bounds.min()[0], bounds.max()[0]) };
+                  decimate(points, x_range, columns)
+                }
+                _ => series.points.into_owned(),
+              };
+              plot_ui.line(egui_plot::Line::new(name, points).color(color).width(2.0).highlight(highlight));
+            }
+            SeriesKind::Scatter => plot_ui.points(egui_plot::Points::new(name, series.points.into_owned()).color(color).radius(3.0).highlight(highlight)),
+            SeriesKind::Bars(width) => {
+              let bars = series.points.iter().map(|&[x, height]| egui_plot::Bar::new(x, height).width(width)).collect();
+              plot_ui.bar_chart(egui_plot::BarChart::new(name, bars).color(color).highlight(highlight));
+            }
+          }
+        }
+      })
+    });
+    let area = plot.response.rect;
+
+    // ---------- LEGEND ----------
+    let (legend_hovered, legend_rect) = if self.legend && !entries.is_empty() {
+      show_legend(ui, plot_id.with("airframe_legend"), area, &entries, &mut hidden)
+    } else {
+      (None, Rect::NOTHING)
+    };
+    if legend_hovered != hovered {
+      ui.ctx().request_repaint();
+    }
+    ui.data_mut(|data| {
+      data.insert_temp(hidden_id, hidden);
+      data.insert_temp(hovered_id, legend_hovered);
+    });
+
+    // ---------- HOVER BOX ----------
+    // Not while taking the PDF screenshot, nor over the legend (it would cover the entries).
+    let hover = hover.take().filter(|_| !capturing);
+    if let (Some(hover), Some(pointer)) = (hover, plot.response.hover_pos().filter(|pointer| !legend_rect.contains(*pointer))) {
+      hover_box(ui, area, pointer, hover.series.as_deref(), &[(x_name, format_value(hover.x)), (y_name, format_value(hover.y))]);
+    }
+
+    // ---------- CORNER BUTTONS ----------
+    // Only while the pointer is over the chart, and never in the exported picture.
+    let buttons = !capturing && ui.rect_contains_pointer(area);
+    // Bottom left: μ and σ.
+    if self.statistics && buttons {
+      let mut slot = Rect::from_min_size(area.left_bottom() + Vec2::new(CORNER_MARGIN, -(CORNER_BUTTON.y + CORNER_MARGIN)), CORNER_BUTTON);
+      let mut shown = (show_mean, show_std);
+      for (on, symbol, tooltip) in [(&mut shown.0, MEAN_SYMBOL, "Mean of each series"), (&mut shown.1, STD_SYMBOL, "±1 std band of each series")] {
+        if ui.put(slot, IconButton::new(symbol).selected(*on).tooltip(tooltip)).clicked() {
+          *on = !*on;
+        }
+        slot = slot.translate(Vec2::new(CORNER_BUTTON.x + CORNER_GAP, 0.0));
+      }
+      if shown != (show_mean, show_std) {
+        ui.data_mut(|data| data.insert_temp(shown_id, shown));
+        ui.ctx().request_repaint();
+      }
+    }
+
+    // Bottom right: help and PDF export.
+    let mut help_lines: Vec<(&str, &str)> = Vec::new();
+    if interactive {
+      help_lines.extend(HELP_MOVING);
+    }
+    if self.legend {
+      help_lines.extend(HELP_LEGEND);
+    }
+    if self.statistics {
+      help_lines.push(HELP_STATISTICS);
+    }
+    corner_buttons(ui, plot_id, area, buttons, help.then_some(help_lines.as_slice()), self.export.then_some(&mut export), whole.rect);
+    export.store(ui, plot_id);
+
+    plot.response
+  }
+}

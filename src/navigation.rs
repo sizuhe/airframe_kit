@@ -1,0 +1,647 @@
+//! Navigation: [`Tabs`] (underlined), [`Segmented`] (pill group), [`Accordion`] (collapsible section), [`DropdownMenu`] with [`MenuItem`]s, and [`Sidebar`] with a [`Logo`] and [`SidebarItem`]s.
+//!
+//! ```ignore
+//! ui.add(Tabs::new(&mut page, &[(Page::Specs, "Specs"), (Page::Field, "Field")]));
+//! DropdownMenu::icon(icons::GEAR_SIX).tooltip("Settings").show(ui, |ui| {
+//!   if ui.add(MenuItem::new("Export…").icon(icons::FILE_ARROW_DOWN).shortcut("Ctrl+E")).clicked() { ... }
+//! });
+//! ```
+
+
+
+use eframe::egui;
+use egui::{Align, InnerResponse, RectAlign, Response, Sense, Stroke, Ui, Vec2, Widget};
+
+use crate::buttons::IconButton;
+use crate::icons::{self, CARET_DOWN, CARET_RIGHT, SIDEBAR, SIDEBAR_SIMPLE};
+use crate::inputs::{LIST_ROW_HEIGHT, LIST_ROW_PADDING};
+use crate::theme::{Theme, palette, tint};
+
+
+
+
+
+// ==================== STRUCTS ====================
+/// Row of tabs with the selected one underlined in the accent colour.
+#[must_use = "add it with `ui.add(tabs)`"]
+pub struct Tabs<'a, T: PartialEq + Clone> {
+  value: &'a mut T,
+  options: &'a [(T, &'a str)],
+}
+
+
+impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
+  /// Thickness of the underline \[px\].
+  const UNDERLINE: f32 = 2.0;
+  /// Horizontal space around each tab label \[px\].
+  const PADDING: f32 = 10.0;
+
+
+  /// `options` pairs each value with its label; a label may start with an icon.
+  pub fn new(value: &'a mut T, options: &'a [(T, &'a str)]) -> Self {
+    Tabs {
+      value,
+      options,
+    }
+  }
+}
+
+
+impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
+  fn ui(self, ui: &mut Ui) -> Response {
+    let colors = palette(ui);
+    let font = egui::FontId::proportional(14.0);
+
+    let row = ui.horizontal(|ui| {
+      ui.spacing_mut().item_spacing.x = 0.0;
+      let mut changed = false;
+
+      for (option, label) in self.options {
+        let selected = option == self.value;
+        let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), colors.text);
+        let size = Vec2::new(galley.size().x + (2.0 * Self::PADDING), galley.size().y + 12.0);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+
+        // Hovered tabs get a light accent wash, so the one under the mouse stands out.
+        if response.hovered() && !selected {
+          let theme = Theme::get(ui.ctx());
+          let hover = egui::CornerRadius { nw: theme.radius_small, ne: theme.radius_small, sw: 0, se: 0 };
+          ui.painter().rect_filled(rect, hover, tint(colors.accent, theme.accent_tint * 2.0));
+        }
+        let color = if selected || response.hovered() {
+          colors.text_strong
+        } else {
+          colors.text
+        };
+        let text_pos = rect.center() - (galley.size() / 2.0) - Vec2::new(0.0, Self::UNDERLINE / 2.0);
+        ui.painter().galley(text_pos, galley, color);
+
+        if selected {
+          let line = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - Self::UNDERLINE), rect.max);
+          ui.painter().rect_filled(line, 0.0, colors.accent);
+        }
+        if response.clicked() && !selected {
+          *self.value = option.clone();
+          changed = true;
+        }
+      }
+
+      changed
+    });
+
+    // Thin line under the whole row, so the tabs sit on a baseline.
+    let rect = row.response.rect;
+    ui.painter().hline(rect.left()..=ui.max_rect().right(), rect.bottom(), Stroke::new(1.0, colors.border));
+
+    let mut response = row.response;
+    if row.inner {
+      response.mark_changed();
+    }
+    response
+  }
+}
+
+
+/// Group of options shown as one pill, the selected one filled. For a few mutually exclusive choices.
+#[must_use = "add it with `ui.add(segmented)`"]
+pub struct Segmented<'a, T: PartialEq + Clone> {
+  value: &'a mut T,
+  options: &'a [(T, &'a str)],
+}
+
+
+impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
+  /// Space between a segment's edges and its label, and segment height \[px\].
+  const PADDING: f32 = 12.0;
+  const HEIGHT: f32 = 24.0;
+
+
+  pub fn new(value: &'a mut T, options: &'a [(T, &'a str)]) -> Self {
+    Segmented {
+      value,
+      options,
+    }
+  }
+}
+
+
+impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
+  fn ui(self, ui: &mut Ui) -> Response {
+    let colors = palette(ui);
+    let theme = Theme::get(ui.ctx());
+    let mut changed = false;
+
+    let mut response = egui::Frame::new()
+      .fill(colors.surface)
+      .stroke(Stroke::new(1.0, colors.border))
+      .corner_radius(theme.radius_small)
+      .inner_margin(egui::Margin::same(2))
+      .show(ui, |ui| {
+        ui.horizontal(|ui| {
+          ui.spacing_mut().item_spacing.x = 2.0;
+          let font = egui::TextStyle::Button.resolve(ui.style());
+          for (option, label) in self.options {
+            let selected = option == self.value;
+            let color = if selected {
+              colors.on_accent
+            } else {
+              colors.text_strong
+            };
+            // A leading icon is centred by its shape and the text by its capitals (see icons::paint_label).
+            let (icon, text) = icons::split_icon(label);
+            let icon = icon.map(|icon| (icon, font.size));
+            let (_, width) = icons::label_layout(ui.painter(), icon, text, &font, color);
+            let mut button = egui::Button::new("").min_size(Vec2::new(width + (2.0 * Self::PADDING), Self::HEIGHT)).frame_when_inactive(selected);
+            if selected {
+              button = button.fill(colors.accent);
+            }
+            let response = ui.add(button);
+            icons::paint_label(ui.painter(), response.rect, Align::Center, icon, text, &font, color);
+            if response.clicked() && !selected {
+              *self.value = option.clone();
+              changed = true;
+            }
+          }
+        });
+      })
+      .response;
+
+    if changed {
+      response.mark_changed();
+    }
+    response
+  }
+}
+
+
+/// Collapsible section with a full-width header (caret, optional icon, title). Remembers whether it is open.
+#[must_use = "call `.show(ui, |ui| ...)`"]
+pub struct Accordion {
+  title: String,
+  icon: Option<&'static str>,
+  default_open: bool,
+  id_salt: Option<egui::IdSalt>,
+}
+
+
+impl Accordion {
+  pub fn new(title: impl Into<String>) -> Self {
+    Accordion {
+      title: title.into(),
+      icon: None,
+      default_open: false,
+      id_salt: None,
+    }
+  }
+
+
+  pub fn icon(mut self, icon: &'static str) -> Self {
+    self.icon = Some(icon);
+    self
+  }
+
+
+  /// Open the first time it is shown.
+  pub fn default_open(mut self, open: bool) -> Self {
+    self.default_open = open;
+    self
+  }
+
+
+  /// Identity of the section; the title is used by default. Needed when two accordions share a title.
+  pub fn id_salt(mut self, id_salt: impl egui::AsIdSalt) -> Self {
+    self.id_salt = Some(egui::IdSalt::new(id_salt));
+    self
+  }
+
+
+  /// Draws the header and, when open, the body. Returns the body's result if it was shown.
+  pub fn show<R>(self, ui: &mut Ui, add_body: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    let colors = palette(ui);
+    let theme = Theme::get(ui.ctx());
+    let id = ui.make_persistent_id(self.id_salt.unwrap_or(egui::IdSalt::new(&self.title)));
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, self.default_open);
+
+    // ---------- HEADER ----------
+    let header_height = 30.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), header_height), Sense::click());
+    if response.clicked() {
+      state.toggle(ui);
+    }
+    let fill = if response.hovered() {
+      tint(colors.accent, theme.accent_tint * 2.0)
+    } else {
+      colors.surface
+    };
+    ui.painter().rect(rect, theme.radius_small, fill, Stroke::new(1.0, colors.border), egui::StrokeKind::Inside);
+
+    let caret = if state.is_open() {
+      CARET_DOWN
+    } else {
+      CARET_RIGHT
+    };
+    let text = match self.icon {
+      Some(icon) => format!("{caret}   {icon}  {}", self.title),
+      None => format!("{caret}   {}", self.title),
+    };
+    let font = egui::FontId::proportional(14.0);
+    ui.painter().text(egui::pos2(rect.left() + 10.0, rect.center().y), egui::Align2::LEFT_CENTER, text, font, colors.text_strong);
+
+    // ---------- BODY ----------
+    let body = state.show_body_unindented(ui, |ui| {
+      egui::Frame::new()
+        .inner_margin(egui::Margin { left: 12, right: 6, top: 6, bottom: 8 })
+        .show(ui, add_body)
+        .inner
+    });
+    state.store(ui.ctx());
+
+    body.map(|inner| inner.inner)
+  }
+}
+
+
+/// What opens a [`DropdownMenu`].
+enum MenuTrigger {
+  Icon(&'static str),
+  Text(String),
+}
+
+
+/// Button that opens a menu (popup) under or above it.
+#[must_use = "call `.show(ui, |ui| ...)`"]
+pub struct DropdownMenu {
+  trigger: MenuTrigger,
+  tooltip: Option<String>,
+  align: RectAlign,
+  keep_open: bool,
+}
+
+
+impl DropdownMenu {
+  fn new(trigger: MenuTrigger) -> Self {
+    DropdownMenu {
+      trigger,
+      tooltip: None,
+      align: RectAlign::BOTTOM_START,
+      keep_open: false,
+    }
+  }
+
+
+  /// Opened by a frameless icon button (for bars).
+  pub fn icon(icon: &'static str) -> Self {
+    Self::new(MenuTrigger::Icon(icon))
+  }
+
+
+  /// Opened by a text button with a caret.
+  pub fn text(text: impl Into<String>) -> Self {
+    Self::new(MenuTrigger::Text(text.into()))
+  }
+
+
+  pub fn tooltip(mut self, tooltip: impl Into<String>) -> Self {
+    self.tooltip = Some(tooltip.into());
+    self
+  }
+
+
+  /// Where the menu opens relative to the button; it moves to the other side when there is no room. Use `RectAlign::TOP_END` for menus in a bottom bar.
+  pub fn align(mut self, align: RectAlign) -> Self {
+    self.align = align;
+    self
+  }
+
+
+  /// Stays open when clicking inside it (for settings with several controls).
+  pub fn keep_open(mut self) -> Self {
+    self.keep_open = true;
+    self
+  }
+
+
+  /// Draws the button and, while open, the menu. Returns the menu's result while it is open.
+  pub fn show<R>(self, ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {
+    let mut response = match self.trigger {
+      MenuTrigger::Icon(icon) => ui.add(IconButton::new(icon)),
+      MenuTrigger::Text(text) => ui.button(format!("{text}  {CARET_DOWN}")),
+    };
+    if let Some(tooltip) = self.tooltip {
+      response = response.on_hover_text(tooltip);
+    }
+
+    let close_behavior = if self.keep_open {
+      egui::PopupCloseBehavior::CloseOnClickOutside
+    } else {
+      egui::PopupCloseBehavior::CloseOnClick
+    };
+    egui::Popup::menu(&response).align(self.align).close_behavior(close_behavior).show(add_contents)
+  }
+}
+
+
+/// Full-width menu entry with an optional icon and a keyboard shortcut on the right.
+#[must_use = "add it with `ui.add(menu_item)`"]
+pub struct MenuItem {
+  text: String,
+  icon: Option<&'static str>,
+  shortcut: Option<String>,
+  enabled: bool,
+}
+
+
+impl MenuItem {
+  pub fn new(text: impl Into<String>) -> Self {
+    MenuItem {
+      text: text.into(),
+      icon: None,
+      shortcut: None,
+      enabled: true,
+    }
+  }
+
+
+  pub fn icon(mut self, icon: &'static str) -> Self {
+    self.icon = Some(icon);
+    self
+  }
+
+
+  /// Shortcut text shown on the right, e.g. `"Ctrl+S"`. Only a label: the app handles the keys.
+  pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
+    self.shortcut = Some(shortcut.into());
+    self
+  }
+
+
+  pub fn enabled(mut self, enabled: bool) -> Self {
+    self.enabled = enabled;
+    self
+  }
+}
+
+
+impl MenuItem {
+  /// Space between the icon column and the text, and between the text and the shortcut \[px\].
+  const GAP: f32 = 8.0;
+  const SHORTCUT_GAP: f32 = 24.0;
+}
+
+
+impl Widget for MenuItem {
+  /// Same row as the drop-down lists: padded, centred vertically, with an icon column kept even without an icon so texts line up.
+  fn ui(self, ui: &mut Ui) -> Response {
+    let colors = palette(ui);
+    let theme = Theme::get(ui.ctx());
+    let color = if self.enabled {
+      colors.text_strong
+    } else {
+      colors.text_weak
+    };
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text = ui.painter().layout_no_wrap(self.text, font.clone(), color);
+    let shortcut = self.shortcut.map(|shortcut| ui.painter().layout_no_wrap(shortcut, font, colors.text_weak));
+
+    let text_left = LIST_ROW_PADDING + theme.icon_size + Self::GAP;
+    let shortcut_width = shortcut.as_ref().map_or(0.0, |galley| Self::SHORTCUT_GAP + galley.size().x);
+    let width = ui.available_width().max(text_left + text.size().x + shortcut_width + LIST_ROW_PADDING);
+    let sense = if self.enabled {
+      Sense::click()
+    } else {
+      Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, LIST_ROW_HEIGHT), sense);
+
+    let painter = ui.painter();
+    if self.enabled && response.hovered() {
+      painter.rect_filled(rect, theme.radius_small, colors.control_hover);
+    }
+    // Texts centred by their capitals, the icon by its shape, so all three sit level on the middle line.
+    let middle = rect.center().y;
+    let text_top = middle - icons::cap_middle(painter, &egui::TextStyle::Button.resolve(ui.style()));
+    if let Some(icon) = self.icon {
+      icons::paint(painter, egui::pos2(rect.left() + LIST_ROW_PADDING + (theme.icon_size / 2.0), middle), icon, theme.icon_size, color);
+    }
+    painter.galley(egui::pos2(rect.left() + text_left, text_top), text, color);
+    if let Some(galley) = shortcut {
+      painter.galley(egui::pos2(rect.right() - LIST_ROW_PADDING - galley.size().x, text_top), galley, colors.text_weak);
+    }
+    response
+  }
+}
+
+
+/// Logo at the top of a [`Sidebar`], in the icon column and in line with the window title.
+#[derive(Debug, Clone)]
+pub enum Logo {
+  /// Rounded square in the accent colour with one or two letters: a stand-in until the app has its logo.
+  Placeholder(String),
+  /// Image, drawn with the placeholder's rounded corners. A texture loaded once needs nothing else: `Logo::Image(egui::ImageSource::Texture(egui::load::SizedTexture::from_handle(&texture)))` (see the gallery). Files (`egui::include_image!("../assets/logo.png")`, paths, URIs) need egui's image loaders: add `egui_extras` with its `image` feature (`svg` for SVG files) and call `egui_extras::install_image_loaders(&ctx)` once.
+  Image(egui::ImageSource<'static>),
+}
+
+
+impl Logo {
+  /// Side of the logo square \[px\].
+  pub const SIZE: f32 = 28.0;
+
+
+  /// Placeholder with `letters` (keep it to one or two).
+  pub fn placeholder(letters: impl Into<String>) -> Self {
+    Logo::Placeholder(letters.into())
+  }
+
+
+  /// Draws the logo centred on `center`.
+  fn paint(&self, ui: &Ui, center: egui::Pos2) {
+    let colors = palette(ui);
+    let rect = egui::Rect::from_center_size(center, Vec2::splat(Self::SIZE));
+    let radius = Theme::get(ui.ctx()).radius_small + 2;
+
+    match self {
+      Logo::Placeholder(letters) => {
+        ui.painter().rect_filled(rect, radius, colors.accent);
+        ui.painter().text(center, egui::Align2::CENTER_CENTER, letters, egui::FontId::proportional(15.0), colors.on_accent);
+      }
+      Logo::Image(source) => {
+        egui::Image::new(source.clone()).fit_to_exact_size(rect.size()).corner_radius(radius).paint_at(ui, rect);
+      }
+    }
+  }
+}
+
+
+/// Side panel in the chrome colour. Collapsed it shows its items as icons only; put [`Sidebar::toggle`] in the status bar to open and close it.
+#[must_use = "call `.show(ui, |ui| ...)`"]
+pub struct Sidebar {
+  id: egui::IdSalt,
+  width: f32,
+  collapsed: bool,
+  logo: Option<Logo>,
+}
+
+
+impl Sidebar {
+  /// Width of a collapsed (icons only) sidebar \[px\].
+  pub const COLLAPSED_WIDTH: f32 = 52.0;
+  /// Space between the sidebar edges and its items \[px\].
+  const MARGIN: i8 = 6;
+  /// Space above the first item and below the last one \[px\].
+  const MARGIN_VERTICAL: i8 = 8;
+
+
+  pub fn new(id_salt: impl egui::AsIdSalt) -> Self {
+    Sidebar {
+      id: egui::IdSalt::new(id_salt),
+      width: 200.0,
+      collapsed: false,
+      logo: None,
+    }
+  }
+
+
+  /// Logo in the top-left corner, in line with the window title. The sidebar then also keeps the title row ([`Decorations::TOP_INSET`](crate::Decorations::TOP_INSET)) free, so the items start below it.
+  pub fn logo(mut self, logo: Logo) -> Self {
+    self.logo = Some(logo);
+    self
+  }
+
+
+  /// Width when expanded \[px\].
+  pub fn width(mut self, width: f32) -> Self {
+    self.width = width;
+    self
+  }
+
+
+  /// Icons only, at [`Sidebar::COLLAPSED_WIDTH`].
+  pub fn collapsed(mut self, collapsed: bool) -> Self {
+    self.collapsed = collapsed;
+    self
+  }
+
+
+  /// Adds the sidebar on the left of `ui`. Call it before the central panel.
+  pub fn show<R>(self, ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+    let width = if self.collapsed {
+      Self::COLLAPSED_WIDTH
+    } else {
+      self.width
+    };
+
+    egui::Panel::left(self.id)
+      .exact_size(width)
+      .resizable(false)
+      .frame(egui::Frame::new().fill(palette(ui).chrome).inner_margin(egui::Margin::symmetric(Self::MARGIN, Self::MARGIN_VERTICAL)))
+      .show(ui, |ui| {
+        if let Some(logo) = &self.logo {
+          let row_height = crate::Decorations::TOP_INSET - Self::MARGIN_VERTICAL as f32;
+          let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_height), Sense::hover());
+          // Same column as the item icons, and as far from the top edge as from the left edge.
+          let side_gap = Self::MARGIN as f32 + ((SidebarItem::ICON_COLUMN - Logo::SIZE) / 2.0);
+          let center = egui::pos2(row.left() + (SidebarItem::ICON_COLUMN / 2.0), (row.top() - Self::MARGIN_VERTICAL as f32) + side_gap + (Logo::SIZE / 2.0));
+          logo.paint(ui, center);
+        }
+
+        ui.spacing_mut().item_spacing.y = 2.0;
+        add_contents(ui)
+      })
+  }
+
+
+  /// Button that opens and closes the sidebar, for the left end of a [`StatusBar`](crate::StatusBar). It sits in a cell exactly as wide as the collapsed sidebar, under its icons, followed by a vertical divider. Returns the button's response; `collapsed` is flipped on click.
+  pub fn toggle(ui: &mut Ui, collapsed: &mut bool) -> Response {
+    let colors = palette(ui);
+    let bar = ui.max_rect();
+    let left = bar.left() - crate::bars::StatusBar::MARGIN as f32;
+    let cell = egui::Rect::from_min_max(egui::pos2(left, bar.top()), egui::pos2(left + Self::COLLAPSED_WIDTH, bar.bottom()));
+
+    let (icon, tooltip) = if *collapsed {
+      (SIDEBAR_SIMPLE, "Expand the sidebar")
+    } else {
+      (SIDEBAR, "Collapse the sidebar")
+    };
+    let size = Vec2::new(Theme::get(ui.ctx()).icon_size + 12.0, Theme::get(ui.ctx()).icon_size + 8.0);
+    let response = ui.put(egui::Rect::from_center_size(cell.center(), size), IconButton::new(icon).tooltip(tooltip));
+    if response.clicked() {
+      *collapsed = !*collapsed;
+    }
+
+    // Divider in line with the sidebar's right edge, the full height of the bar.
+    ui.painter().vline(cell.right(), bar.y_range(), Stroke::new(1.0, colors.border));
+    let gap = (cell.right() + 8.0) - ui.cursor().left();
+    if gap > 0.0 {
+      ui.add_space(gap);
+    }
+
+    response
+  }
+}
+
+
+/// Entry of a [`Sidebar`]: icon and label, highlighted while selected. The icon keeps the same size and place whether the sidebar is open or closed; when it is too narrow the label is hidden and shown as a tooltip instead.
+#[must_use = "add it with `ui.add(sidebar_item)`"]
+pub struct SidebarItem {
+  icon: &'static str,
+  text: String,
+  selected: bool,
+}
+
+
+impl SidebarItem {
+  /// Below this available width the label is hidden \[px\].
+  const ICON_ONLY_WIDTH: f32 = 80.0;
+  /// Height of an item \[px\].
+  const HEIGHT: f32 = 34.0;
+  /// Width of the icon column: the inside of a collapsed sidebar, so the icon does not move when it opens \[px\].
+  const ICON_COLUMN: f32 = Sidebar::COLLAPSED_WIDTH - (2.0 * Sidebar::MARGIN as f32);
+  /// Icon size relative to the theme's icon size.
+  const ICON_SCALE: f32 = 1.2;
+
+
+  pub fn new(icon: &'static str, text: impl Into<String>) -> Self {
+    SidebarItem {
+      icon,
+      text: text.into(),
+      selected: false,
+    }
+  }
+
+
+  pub fn selected(mut self, selected: bool) -> Self {
+    self.selected = selected;
+    self
+  }
+}
+
+
+impl Widget for SidebarItem {
+  fn ui(self, ui: &mut Ui) -> Response {
+    let colors = palette(ui);
+    let theme = Theme::get(ui.ctx());
+    let icon_only = ui.available_width() < Self::ICON_ONLY_WIDTH;
+
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), Self::HEIGHT), Sense::click());
+    let (fill, color) = if self.selected {
+      (colors.accent, colors.on_accent)
+    } else if response.hovered() {
+      (ui.visuals().widgets.hovered.weak_bg_fill, colors.text_strong)
+    } else {
+      (egui::Color32::TRANSPARENT, colors.text)
+    };
+    ui.painter().rect_filled(rect, theme.radius_small, fill);
+
+    let icon_center = egui::pos2(rect.left() + (Self::ICON_COLUMN / 2.0), rect.center().y);
+    crate::icons::paint(ui.painter(), icon_center, self.icon, theme.icon_size * Self::ICON_SCALE, color);
+
+    if icon_only {
+      return response.on_hover_text(self.text);
+    }
+    let label = ui.painter().layout_no_wrap(self.text, egui::FontId::proportional(14.0), color);
+    let label_pos = egui::pos2(rect.left() + Self::ICON_COLUMN, rect.center().y - (label.size().y / 2.0));
+    ui.painter().with_clip_rect(rect).galley(label_pos, label, color);
+
+    response
+  }
+}

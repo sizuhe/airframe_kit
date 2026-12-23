@@ -1,0 +1,139 @@
+//! Orbit camera: turns around a target point, with Z up. Turns world points into screen points with perspective.
+
+
+
+use eframe::egui;
+use egui::{Pos2, Rect};
+
+use crate::scene::math::{Vec3, add, scale, sub};
+
+
+
+
+
+// ==================== STRUCTS ====================
+/// Camera orbiting a target point, Z axis up.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OrbitCamera {
+  /// Point the camera looks at and turns around \[world units\].
+  pub target: Vec3,
+  /// Rotation around the vertical (Z) axis \[rad\].
+  pub yaw: f64,
+  /// Elevation above the horizontal plane \[rad\], kept within ±[`OrbitCamera::PITCH_LIMIT`].
+  pub pitch: f64,
+  /// Zoom factor: 1 makes a scene of the given extent fill the view.
+  pub zoom: f64,
+  /// Camera distance in scene extents: smaller gives stronger perspective, `f64::INFINITY` an orthographic view.
+  pub distance: f64,
+  /// View the camera returns to on [`OrbitCamera::reset`] (double-click in [`Scene3D`](crate::Scene3D)).
+  home: (Vec3, f64, f64),
+}
+
+
+impl OrbitCamera {
+  /// Largest elevation, just short of straight up or down \[rad\].
+  pub const PITCH_LIMIT: f64 = 1.5;
+  /// Allowed zoom range.
+  pub const ZOOM_RANGE: (f64, f64) = (0.2, 20.0);
+
+
+  /// Camera looking at the origin from `yaw` and `pitch` \[rad\]; that is also its home view.
+  pub fn new(yaw: f64, pitch: f64) -> Self {
+    OrbitCamera {
+      target: [0.0; 3],
+      yaw,
+      pitch,
+      zoom: 1.0,
+      distance: 6.0,
+      home: ([0.0; 3], yaw, pitch),
+    }
+  }
+
+
+  /// Back to the home view and zoom 1.
+  pub fn reset(&mut self) {
+    (self.target, self.yaw, self.pitch) = self.home;
+    self.zoom = 1.0;
+  }
+
+
+  /// Turns the camera by `yaw` and `pitch` \[rad\].
+  pub fn rotate(&mut self, yaw: f64, pitch: f64) {
+    self.yaw += yaw;
+    self.pitch = (self.pitch + pitch).clamp(-Self::PITCH_LIMIT, Self::PITCH_LIMIT);
+  }
+
+
+  /// Multiplies the zoom by `factor`, within [`OrbitCamera::ZOOM_RANGE`].
+  pub fn zoom_by(&mut self, factor: f64) {
+    self.zoom = (self.zoom * factor).clamp(Self::ZOOM_RANGE.0, Self::ZOOM_RANGE.1);
+  }
+
+
+  /// Screen scale at the target \[px per world unit\], where a scene of half-size `extent` fills the shorter side of `rect`.
+  pub fn pixels_per_unit(&self, rect: Rect, extent: f64) -> f64 {
+    self.zoom * ((rect.width().min(rect.height()) as f64) * 0.5) / extent
+  }
+
+
+  /// World directions \[unit vectors\] that point right and up on the screen.
+  pub fn screen_axes(&self) -> (Vec3, Vec3) {
+    let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
+    let (sin_pitch, cos_pitch) = self.pitch.sin_cos();
+
+    ([cos_yaw, sin_yaw, 0.0], [-sin_yaw * sin_pitch, cos_yaw * sin_pitch, cos_pitch])
+  }
+
+
+  /// World direction \[unit vector\] from the target towards the camera.
+  pub fn toward_camera(&self) -> Vec3 {
+    let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
+    let (sin_pitch, cos_pitch) = self.pitch.sin_cos();
+
+    [sin_yaw * cos_pitch, -cos_yaw * cos_pitch, sin_pitch]
+  }
+
+
+  /// Moves the target so the scene follows a mouse drag of (`dx`, `dy`) \[px\].
+  pub fn pan(&mut self, dx: f64, dy: f64, pixels_per_unit: f64) {
+    let (right, up) = self.screen_axes();
+    let shift = add(scale(right, -dx / pixels_per_unit), scale(up, dy / pixels_per_unit));
+    self.target = add(self.target, shift);
+  }
+
+
+  /// Screen position of `point` and its depth (larger is closer to the camera), for a view centred in `rect` where a scene of half-size `extent` fills the shorter side. `None` when the point is behind the camera.
+  pub fn project(&self, point: Vec3, rect: Rect, extent: f64) -> Option<(Pos2, f32)> {
+    let point = sub(point, self.target);
+    let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
+    let (sin_pitch, cos_pitch) = self.pitch.sin_cos();
+
+    // Turn around Z by the yaw, then tilt by the pitch: X stays horizontal on screen, Z points up.
+    let across = (point[0] * cos_yaw) + (point[1] * sin_yaw);
+    let along = (-point[0] * sin_yaw) + (point[1] * cos_yaw);
+    let up = (along * sin_pitch) + (point[2] * cos_pitch);
+    let toward_camera = (-along * cos_pitch) + (point[2] * sin_pitch);
+
+    // Perspective: closer points are drawn bigger. An infinite distance gives an orthographic view.
+    let distance = self.distance * extent;
+    let perspective = if distance.is_finite() {
+      let gap = distance - toward_camera;
+      if gap <= (1e-3 * extent) {
+        return None;
+      }
+      distance / gap
+    } else {
+      1.0
+    };
+    let scale = self.pixels_per_unit(rect, extent) * perspective;
+
+    Some((Pos2::new(rect.center().x + (across * scale) as f32, rect.center().y - (up * scale) as f32), toward_camera as f32))
+  }
+}
+
+
+impl Default for OrbitCamera {
+  fn default() -> Self {
+    Self::new(2.2, 0.45)
+  }
+}

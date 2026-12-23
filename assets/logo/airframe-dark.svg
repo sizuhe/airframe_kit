@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600" role="img" aria-label="Airframe logo: Akit, dark variation">
+<rect width="600" height="600" fill="#0A0A0A"/>
+<path fill="none" stroke="#282828" stroke-width="3" d="M0 62H600M0 538H600M62 0V600M538 0V600"/>
+<g transform="translate(300 300) scale(0.95) translate(-305 -245)">
+<path fill="#FFFFFF" d="M186 110H244L279.9 206H150.1ZM146.3 216H207.8L149 380H85ZM222.2 216H283.7L345 380H281Z"/>
+<path fill="#1A6A94" d="M191 288H239L252 324H178Z"/>
+<g fill="#0A0A0A"><circle cx="194" cy="124" r="4"/><circle cx="236" cy="124" r="4"/><circle cx="168" cy="194" r="4"/><circle cx="262" cy="194" r="4"/><circle cx="159" cy="229" r="4"/><circle cx="191" cy="229" r="4"/><circle cx="105" cy="366" r="4"/><circle cx="142" cy="366" r="4"/><circle cx="239" cy="229" r="4"/><circle cx="271" cy="229" r="4"/><circle cx="288" cy="366" r="4"/><circle cx="325" cy="366" r="4"/></g>
+<g fill="#FFFFFF"><circle cx="194" cy="306" r="3.5"/><circle cx="236" cy="306" r="3.5"/></g>
+<g transform="translate(376 262) scale(1.1)" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+<path d="M0 0V100M44 38L0 72M17 59L46 100M72 40V100M110 10V82C110 94 117 100 132 100M98 40H130"/>
+<circle cx="72" cy="13" r="8" stroke="#1A6A94" stroke-width="5"/>
+</g>
+</g>
+</svg>
