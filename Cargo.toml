@@ -6,10 +6,10 @@ rust-version = "1.95"
 description = "Component kit for egui / eframe apps: themed widgets, cards, bars, window decorations, 2D charts and interactive 3D scenes for simulations"
 authors = ["sizuhe"]
 repository = "https://github.com/sizuhe/airframe_kit"
-homepage = "https://github.com/sizuhe/airframe_kit"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
 keywords = ["egui", "gui", "components", "3d", "simulation"]
+
 
 
 [dependencies]
@@ -29,10 +29,13 @@ flate2 = "1.1.11"
 # Vertex data as bytes for the GPU scene renderer (already used by egui).
 bytemuck = "1.25.2"
 
+
+
 [target.'cfg(windows)'.dependencies]
 # Win32 window subclass for the Windows 11 snap layouts on the maximise button (window/snap_layout.rs).
 raw-window-handle = "0.6.2"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
 
 
 # Build settings of this repository (the gallery). Cargo ignores them when Airframe is a dependency: apps put the same lines in their own Cargo.toml (see the README).
