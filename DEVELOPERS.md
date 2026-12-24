@@ -243,7 +243,7 @@ ui.add(PlaybackControls::new(&mut playback));
 
 A `Scene` is a list of primitives in world coordinates (lines, points, arrows, triangles, labels) plus helpers (grids, axes, boxes, surfaces, vector fields). `Scene3D` owns the view: camera control, projection and drawing.
 
-Like the charts, it shows ⓘ and PDF buttons in the bottom-right corner while the pointer is over it (`.help(false)` and `.export(false)` remove them). Hovering shows what is under the pointer, marked with a ring: a point, an arrow (with its length) or a surface, with its coordinates, named by `.axis_labels(...)`.
+Like the charts, it shows ⓘ and PDF buttons in the bottom-right corner while the pointer is over it (`.help(false)` and `.export(false)` remove them). Hovering shows what is under the pointer, marked with a ring: a point, an arrow (with its length) or a surface, with its coordinates, named by `.axis_labels(...)`. To show something else there, such as a field value at that spot, give `.hover_lines(|position| ...)`: it gets the position under the pointer in world coordinates and returns the lines (name, value) of the box.
 
 | Input | Does |
 |:--|:--|

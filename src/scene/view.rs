@@ -1,6 +1,6 @@
 //! [`Scene3D`]: interactive 3D view. Handles the mouse (rotate, pan, zoom, reset), asks the app for a [`Scene`] and draws it.
 //!
-//! Like the charts, it shows what is under the pointer (a point, an arrow or a surface, with its coordinates) and, while the pointer is over it, an ⓘ button listing the mouse controls and a PDF button that saves the view as it is on screen. `.help(false)` and `.export(false)` remove them.
+//! Like the charts, it shows what is under the pointer (a point, an arrow or a surface, with its coordinates, or the lines the app gives with [`Scene3D::hover_lines`]) and, while the pointer is over it, an ⓘ button listing the mouse controls and a PDF button that saves the view as it is on screen. `.help(false)` and `.export(false)` remove them.
 //!
 //! Two renderers draw the same [`Scene`] (see [`Renderer`]):
 //! * **GPU** (default when available): OpenGL shaders project the scene and a depth buffer sorts it (see [`super::gpu`]). Correct overlap, anti-aliased lines, and very little CPU work.
@@ -201,8 +201,8 @@ fn barycentric(point: Pos2, [a, b, c]: [Pos2; 3]) -> Option<[f32; 3]> {
 }
 
 
-/// What is under `pointer`: of the points and arrows within a few pixels and the triangles under it, the one closest to the camera, with its coordinates named by `labels`.
-fn pick(scene: &Scene, camera: &OrbitCamera, rect: Rect, extent: f64, pointer: Pos2, labels: &[String; 3]) -> Option<Picked> {
+/// What is under `pointer`: of the points and arrows within a few pixels and the triangles under it, the one closest to the camera.
+fn pick(scene: &Scene, camera: &OrbitCamera, rect: Rect, extent: f64, pointer: Pos2) -> Option<Picked> {
   let project = |point| camera.project(point, rect, extent);
   // Closest so far: depth (larger is closer), title, position, arrow length and mark.
   let mut best: Option<(f32, &'static str, Vec3, Option<f64>, Pos2)> = None;
@@ -245,23 +245,30 @@ fn pick(scene: &Scene, camera: &OrbitCamera, rect: Rect, extent: f64, pointer: P
     }
   }
 
-  best.map(|(_, title, position, length, mark)| {
-    let mut lines: Vec<(String, String)> = labels.iter().zip(position).map(|(label, value)| (label.clone(), format_value(value))).collect();
-    if let Some(length) = length {
-      lines.push(("length".to_owned(), format_value(length)));
-    }
-    Picked { title, lines, mark }
-  })
+  best.map(|(_, title, position, length, mark)| Picked { title, position, length, mark })
 }
 
 
 
 // ==================== STRUCTS ====================
-/// What the hover box shows: the kind of thing under the pointer, its coordinates (and an arrow's length), and where to mark it on screen.
+/// What is under the pointer: its kind (the hover box title), its position in world coordinates (a point, an arrow's origin or the spot on a surface), an arrow's length, and where to mark it on screen.
 struct Picked {
   title: &'static str,
-  lines: Vec<(String, String)>,
+  position: Vec3,
+  length: Option<f64>,
   mark: Pos2,
+}
+
+
+impl Picked {
+  /// Default lines of the hover box: the coordinates named by `labels`, and an arrow's length.
+  fn lines(&self, labels: &[String; 3]) -> Vec<(String, String)> {
+    let mut lines: Vec<(String, String)> = labels.iter().zip(self.position).map(|(label, value)| (label.clone(), format_value(value))).collect();
+    if let Some(length) = self.length {
+      lines.push(("length".to_owned(), format_value(length)));
+    }
+    lines
+  }
 }
 
 
@@ -300,6 +307,10 @@ struct ViewMemory {
 }
 
 
+/// Makes the lines (name, value) of the hover box from the position under the pointer: see [`Scene3D::hover_lines`].
+type HoverLines<'a> = Box<dyn FnOnce(Vec3) -> Vec<(String, String)> + 'a>;
+
+
 /// Interactive 3D view: left-drag rotates, right-drag / middle-drag / Shift+drag moves, scroll zooms, double-click resets the camera. Hovering shows what is under the pointer; ⓘ and PDF buttons appear in the bottom-right corner.
 #[must_use = "call `.show(ui, |scene| ...)`"]
 pub struct Scene3D<'a> {
@@ -312,6 +323,8 @@ pub struct Scene3D<'a> {
   cache_key: Option<u64>,
   id_salt: Option<egui::IdSalt>,
   axis_labels: [String; 3],
+  /// Lines of the hover box from the position under the pointer, in place of the default ones.
+  hover_lines: Option<HoverLines<'a>>,
   help: bool,
   export: bool,
 }
@@ -329,6 +342,7 @@ impl<'a> Scene3D<'a> {
       cache_key: None,
       id_salt: None,
       axis_labels: ["x", "y", "z"].map(str::to_owned),
+      hover_lines: None,
       help: true,
       export: true,
     }
@@ -382,6 +396,13 @@ impl<'a> Scene3D<'a> {
   /// Names of the axes in the hover box, with their unit, e.g. `["x [mm]", "y [mm]", "z [mm]"]`.
   pub fn axis_labels(mut self, labels: [&str; 3]) -> Self {
     self.axis_labels = labels.map(str::to_owned);
+    self
+  }
+
+
+  /// Lines of the hover box (name, value), made from the position under the pointer in world coordinates: a point, an arrow's origin or the spot on a surface. They replace the coordinates and an arrow's length, so the app can show its own units and values there, e.g. a field calculated at that position. Called only on frames where something is under the pointer.
+  pub fn hover_lines(mut self, lines: impl FnOnce(Vec3) -> Vec<(String, String)> + 'a) -> Self {
+    self.hover_lines = Some(Box::new(lines));
     self
   }
 
@@ -488,10 +509,14 @@ impl<'a> Scene3D<'a> {
     if !capturing
       && !response.dragged()
       && let Some(pointer) = response.hover_pos()
-      && let Some(picked) = pick(&scene, camera, rect, self.extent, pointer, &self.axis_labels)
+      && let Some(picked) = pick(&scene, camera, rect, self.extent, pointer)
     {
+      let lines = match self.hover_lines {
+        Some(hover_lines) => hover_lines(picked.position),
+        None => picked.lines(&self.axis_labels),
+      };
       ui.painter_at(rect).circle_stroke(picked.mark, PICK_RING, Stroke::new(1.5, palette(ui).text_strong));
-      hover_box(ui, rect, pointer, Some(picked.title), &picked.lines);
+      hover_box(ui, rect, pointer, Some(picked.title), &lines);
     }
     let buttons = !capturing && ui.rect_contains_pointer(rect);
     corner_buttons(ui, view_id, rect, buttons, self.help.then_some(HELP.as_slice()), self.export.then_some(&mut export), rect);
