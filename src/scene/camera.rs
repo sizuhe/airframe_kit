@@ -5,9 +5,15 @@
 use eframe::egui;
 use egui::{Pos2, Rect};
 
-use crate::scene::math::{Vec3, add, scale, sub};
+use crate::scene::math::{Vec3, add, dot, scale, sub};
 
 
+
+
+
+// ==================== CONSTANTS ====================
+/// Points closer to the camera than this fraction of the scene's half-size are not drawn.
+const NEAREST_GAP: f64 = 1e-3;
 
 
 
@@ -104,30 +110,96 @@ impl OrbitCamera {
 
   /// Screen position of `point` and its depth (larger is closer to the camera), for a view centred in `rect` where a scene of half-size `extent` fills the shorter side. `None` when the point is behind the camera.
   pub fn project(&self, point: Vec3, rect: Rect, extent: f64) -> Option<(Pos2, f32)> {
-    let point = sub(point, self.target);
-    let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
-    let (sin_pitch, cos_pitch) = self.pitch.sin_cos();
+    self.projector(rect, extent).project(point)
+  }
 
-    // Turn around Z by the yaw, then tilt by the pitch: X stays horizontal on screen, Z points up.
-    let across = (point[0] * cos_yaw) + (point[1] * sin_yaw);
-    let along = (-point[0] * sin_yaw) + (point[1] * cos_yaw);
-    let up = (along * sin_pitch) + (point[2] * cos_pitch);
-    let toward_camera = (-along * cos_pitch) + (point[2] * sin_pitch);
+
+  /// The view of this camera in `rect`, for projecting many points: the directions and the scale are calculated once.
+  pub(crate) fn projector(&self, rect: Rect, extent: f64) -> Projector {
+    let (right, up) = self.screen_axes();
+    Projector {
+      target: self.target,
+      right,
+      up,
+      toward: self.toward_camera(),
+      center: rect.center(),
+      pixels_per_unit: self.pixels_per_unit(rect, extent),
+      distance: self.distance * extent,
+      nearest: NEAREST_GAP * extent,
+    }
+  }
+}
+
+
+/// An [`OrbitCamera`] in a view of a given size.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Projector {
+  target: Vec3,
+  right: Vec3,
+  up: Vec3,
+  toward: Vec3,
+  center: Pos2,
+  pixels_per_unit: f64,
+  /// From the target to the camera \[world units\]; infinite for an orthographic view.
+  distance: f64,
+  /// Points closer to the camera than this are not drawn \[world units\].
+  nearest: f64,
+}
+
+
+impl Projector {
+  /// Screen position of `point` and its depth (larger is closer to the camera); `None` behind the camera.
+  #[inline]
+  pub(crate) fn project(&self, point: Vec3) -> Option<(Pos2, f32)> {
+    let point = sub(point, self.target);
+    let toward = dot(point, self.toward);
 
     // Perspective: closer points are drawn bigger. An infinite distance gives an orthographic view.
-    let distance = self.distance * extent;
-    let perspective = if distance.is_finite() {
-      let gap = distance - toward_camera;
-      if gap <= (1e-3 * extent) {
+    let mut scale = self.pixels_per_unit;
+    if self.distance.is_finite() {
+      let gap = self.distance - toward;
+      if gap <= self.nearest {
         return None;
       }
-      distance / gap
-    } else {
-      1.0
-    };
-    let scale = self.pixels_per_unit(rect, extent) * perspective;
+      scale *= self.distance / gap;
+    }
 
-    Some((Pos2::new(rect.center().x + (across * scale) as f32, rect.center().y - (up * scale) as f32), toward_camera as f32))
+    let position = Pos2::new(self.center.x + (dot(point, self.right) * scale) as f32, self.center.y - (dot(point, self.up) * scale) as f32);
+    Some((position, toward as f32))
+  }
+
+
+  /// Whether the line of sight through `pixel` passes within `margin` \[px\] of the box from `min` to `max`. Can say yes for a box a little farther away, never no for one that is within.
+  pub(crate) fn sees_box(&self, pixel: Pos2, min: Vec3, max: Vec3, margin: f64) -> bool {
+    // Line of sight as `start` + t × `direction`: through this point of the plane of the target, away from the camera.
+    let across = add(scale(self.right, f64::from(pixel.x - self.center.x) / self.pixels_per_unit), scale(self.up, -f64::from(pixel.y - self.center.y) / self.pixels_per_unit));
+    let on_plane = add(self.target, across);
+    let mut margin = margin / self.pixels_per_unit;
+    let (start, direction) = if self.distance.is_finite() {
+      let camera = add(self.target, scale(self.toward, self.distance));
+      // A pixel covers more world units farther away: the margin at the farthest corner of the box.
+      let farthest = [0, 1, 2].map(|axis| (min[axis] - camera[axis]).abs().max((max[axis] - camera[axis]).abs()));
+      margin *= dot(farthest, farthest).sqrt() / self.distance;
+      (camera, sub(on_plane, camera))
+    } else {
+      (on_plane, scale(self.toward, -1.0))
+    };
+
+    // The part of the line between each pair of sides; it crosses the box where the three parts overlap.
+    let (mut enter, mut leave) = (f64::NEG_INFINITY, f64::INFINITY);
+    for axis in 0..3 {
+      let (low, high) = (min[axis] - margin - start[axis], max[axis] + margin - start[axis]);
+      if direction[axis] == 0.0 {
+        if low > 0.0 || high < 0.0 {
+          return false;
+        }
+        continue;
+      }
+      let (a, b) = (low / direction[axis], high / direction[axis]);
+      enter = enter.max(a.min(b));
+      leave = leave.min(a.max(b));
+    }
+    enter <= leave
   }
 }
 

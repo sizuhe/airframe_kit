@@ -6,7 +6,7 @@
 //!
 //! The legend is Airframe's own: each entry's symbol looks like what it names (a line, a point, a bar, a dashed mean line, a translucent band). Clicking an entry hides or shows it, Alt + click shows only it.
 //!
-//! For real-time data, pass the points by reference (`.line("Signal", &samples)`), so they are not copied every frame. Line series sorted by x with many more points than the plot has pixel columns are drawn from the lowest and highest point of each column: the line looks the same, peaks included, and a 100 000-point series costs about as much as a few thousand points.
+//! For real-time data, keep the points in a [`Samples`] and pass it by reference (`.line("Signal", &samples)`). Line series sorted by x with many more points than the plot has pixel columns are drawn from the lowest and highest point of each column: the line looks the same, peaks included. With a [`Samples`] those are looked up instead of searched, so the cost does not grow with the series; a slice is read once per frame. Scatter series and lines that are not sorted by x are drawn on the GPU when they have many points.
 //!
 //! ```ignore
 //! Chart2D::new("field")
@@ -20,6 +20,7 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::ops::Range;
 
 use eframe::egui;
 use egui::{Color32, Painter, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, TextStyle, Ui, Vec2};
@@ -28,7 +29,9 @@ use egui_plot::LineStyle;
 pub use egui_plot as plot;
 
 use crate::buttons::IconButton;
+use crate::gpu_series::{GpuSeries, Mark};
 use crate::overlay::{CORNER_BUTTON, CORNER_GAP, CORNER_MARGIN, PdfExport, corner_buttons, format_value, hover_box};
+use crate::samples::{Extremes, Samples, scan_extremes, scan_limits};
 use crate::theme::{Theme, palette, tint};
 
 
@@ -38,6 +41,10 @@ use crate::theme::{Theme, palette, tint};
 // ==================== CONSTANTS ====================
 /// Line series are reduced when they have more than this many points per pixel column in view.
 const DECIMATION_FACTOR: usize = 4;
+
+/// Width of lines and radius of scatter points \[px\].
+const LINE_WIDTH: f32 = 2.0;
+const POINT_RADIUS: f32 = 3.0;
 
 /// Opacity of the ±1σ band and of bar fills (0 to 1, the bars' as egui_plot draws them).
 const STD_BAND_ALPHA: f32 = 0.14;
@@ -77,42 +84,50 @@ const HELP_STATISTICS: (&str, &str) = ("μ / σ", "show the mean / the ±1 std b
 
 
 // ==================== FUNCTIONS ====================
-/// Points of a line sorted by x, reduced to the lowest and highest point of each of `columns` columns of `x_range`, in x order, plus the points just outside the range (so the line reaches the edges). Unchanged when there are few points in view.
-fn decimate(points: &[[f64; 2]], x_range: (f64, f64), columns: usize) -> Vec<[f64; 2]> {
+/// First index from `start` whose x is `limit` or more. Searches in growing steps, because the answer is usually near `start`.
+fn first_from(points: &[[f64; 2]], start: usize, limit: f64) -> usize {
+  let mut step = 1;
+  let mut low = start;
+  while (low + step) < points.len() && points[low + step][0] < limit {
+    low += step;
+    step *= 2;
+  }
+  let high = (low + step + 1).min(points.len());
+  low + points[low..high].partition_point(|point| point[0] < limit)
+}
+
+
+/// Points of a line sorted by x, reduced to the lowest and highest point of each of `columns` columns of `x_range`, in x order, plus the points just outside the range (so the line reaches the edges). Unchanged when there are few points in view. `extremes` finds the lowest and highest point of a range of indices. A column without finite values keeps its first point, so gaps stay gaps.
+fn decimate(points: &[[f64; 2]], x_range: (f64, f64), columns: usize, extremes: impl Fn(Range<usize>) -> Extremes) -> Vec<[f64; 2]> {
   let start = points.partition_point(|point| point[0] < x_range.0).saturating_sub(1);
   let end = (points.partition_point(|point| point[0] <= x_range.1) + 1).min(points.len());
-  let visible = &points[start..end];
-  if visible.len() <= (DECIMATION_FACTOR * columns) {
-    return visible.to_vec();
+  if (end - start) <= (DECIMATION_FACTOR * columns) {
+    return points[start..end].to_vec();
   }
 
-  // Right edge of the column of `x`: computed only when a column ends, so each point costs one comparison.
   let column_width = (x_range.1 - x_range.0) / columns as f64;
   let column_end = |x: f64| x_range.0 + ((((x - x_range.0) / column_width).floor() + 1.0) * column_width);
   let mut reduced = Vec::with_capacity((2 * columns) + 4);
-  // Lowest and highest point of a finished column, in x order so the line does not double back.
-  let mut push = |low: usize, high: usize| {
-    reduced.push(visible[low.min(high)]);
-    if low != high {
-      reduced.push(visible[low.max(high)]);
-    }
-  };
 
-  let (mut end, mut low, mut high) = (column_end(visible[0][0]), 0, 0);
-  for (index, point) in visible.iter().enumerate().skip(1) {
-    if point[0] >= end {
-      push(low, high);
-      (end, low, high) = (column_end(point[0]), index, index);
-    } else if point[1] < visible[low][1] {
-      low = index;
-    } else if point[1] > visible[high][1] {
-      high = index;
+  let mut index = start;
+  while index < end {
+    // At least one point per column: rounding can put a column's end on its first point.
+    let next = first_from(&points[..end], index, column_end(points[index][0])).max(index + 1);
+    let column = extremes(index..next);
+    if column.is_empty() {
+      reduced.push(points[index]);
+    } else {
+      // In x order, so the line does not double back.
+      let (first, last) = (column.low_index.min(column.high_index), column.low_index.max(column.high_index));
+      reduced.push(points[first]);
+      if first != last {
+        reduced.push(points[last]);
+      }
     }
+    index = next;
   }
-  push(low, high);
   reduced
 }
-
 
 
 /// Draws a legend symbol in `rect`, looking like its item on the chart.
@@ -254,10 +269,91 @@ enum SeriesKind {
 }
 
 
+/// Points of a series: a slice or a `Vec`, read again every frame, or a [`Samples`], for long recordings. Everything [`Chart2D`] takes points from converts into it.
+pub enum SeriesData<'a> {
+  Points(Cow<'a, [[f64; 2]]>),
+  Samples(&'a Samples),
+}
+
+
+impl SeriesData<'_> {
+  pub(crate) fn points(&self) -> &[[f64; 2]] {
+    match self {
+      SeriesData::Points(points) => points,
+      SeriesData::Samples(samples) => samples,
+    }
+  }
+
+
+  fn into_points(self) -> Vec<[f64; 2]> {
+    match self {
+      SeriesData::Points(points) => points.into_owned(),
+      SeriesData::Samples(samples) => samples.to_vec(),
+    }
+  }
+
+
+  fn is_sorted(&self) -> bool {
+    match self {
+      SeriesData::Points(points) => points.is_sorted_by(|a, b| a[0] <= b[0]),
+      SeriesData::Samples(samples) => samples.is_sorted(),
+    }
+  }
+
+
+  /// Changes whenever the points do; `None` when that cannot be known.
+  pub(crate) fn revision(&self) -> Option<(u64, usize)> {
+    match self {
+      SeriesData::Points(_) => None,
+      SeriesData::Samples(samples) => Some(samples.revision()),
+    }
+  }
+
+
+  /// Lowest and highest finite x and y.
+  pub(crate) fn limits(&self) -> [[f64; 2]; 2] {
+    match self {
+      SeriesData::Points(points) => scan_limits(points),
+      SeriesData::Samples(samples) => samples.limits(),
+    }
+  }
+
+
+  fn statistics(&self) -> Option<Statistics> {
+    match self {
+      SeriesData::Points(points) => Statistics::of(points.iter().map(|point| point[1])),
+      SeriesData::Samples(samples) => samples.statistics(),
+    }
+  }
+
+
+  fn decimate(&self, x_range: (f64, f64), columns: usize) -> Vec<[f64; 2]> {
+    match self {
+      SeriesData::Points(points) => decimate(points, x_range, columns, |range| scan_extremes(points, range)),
+      SeriesData::Samples(samples) => decimate(samples, x_range, columns, |range| samples.extremes(range)),
+    }
+  }
+}
+
+
+impl<'a, T: Into<Cow<'a, [[f64; 2]]>>> From<T> for SeriesData<'a> {
+  fn from(points: T) -> Self {
+    SeriesData::Points(points.into())
+  }
+}
+
+
+impl<'a> From<&'a Samples> for SeriesData<'a> {
+  fn from(samples: &'a Samples) -> Self {
+    SeriesData::Samples(samples)
+  }
+}
+
+
 /// One named data series.
 struct Series<'a> {
   name: String,
-  points: Cow<'a, [[f64; 2]]>,
+  points: SeriesData<'a>,
   kind: SeriesKind,
   color: Option<Color32>,
 }
@@ -370,26 +466,26 @@ impl<'a> Chart2D<'a> {
   }
 
 
-  fn add(mut self, name: impl Into<String>, points: impl Into<Cow<'a, [[f64; 2]]>>, kind: SeriesKind) -> Self {
+  fn add(mut self, name: impl Into<String>, points: impl Into<SeriesData<'a>>, kind: SeriesKind) -> Self {
     self.series.push(Series { name: name.into(), points: points.into(), kind, color: None });
     self
   }
 
 
-  /// Line through `points` ([x, y]).
-  pub fn line(self, name: impl Into<String>, points: impl Into<Cow<'a, [[f64; 2]]>>) -> Self {
+  /// Line through `points` ([x, y]): a slice, a `Vec` or, for long recordings, a [`Samples`] by reference.
+  pub fn line(self, name: impl Into<String>, points: impl Into<SeriesData<'a>>) -> Self {
     self.add(name, points, SeriesKind::Line)
   }
 
 
   /// Unconnected points.
-  pub fn scatter(self, name: impl Into<String>, points: impl Into<Cow<'a, [[f64; 2]]>>) -> Self {
+  pub fn scatter(self, name: impl Into<String>, points: impl Into<SeriesData<'a>>) -> Self {
     self.add(name, points, SeriesKind::Scatter)
   }
 
 
   /// One bar per point ([x, height]), `width` wide in x units.
-  pub fn bars(self, name: impl Into<String>, points: impl Into<Cow<'a, [[f64; 2]]>>, width: f64) -> Self {
+  pub fn bars(self, name: impl Into<String>, points: impl Into<SeriesData<'a>>, width: f64) -> Self {
     self.add(name, points, SeriesKind::Bars(width))
   }
 
@@ -488,7 +584,7 @@ impl<'a> Chart2D<'a> {
 
           // Statistics under the data: ±1σ band over the series' x range, mean line across the plot, each with its value in the legend.
           let statistics = if show_mean || show_std {
-            Statistics::of(series.points.iter().map(|point| point[1]))
+            series.points.statistics()
           } else {
             None
           };
@@ -504,7 +600,7 @@ impl<'a> Chart2D<'a> {
             if show_std {
               let key = format!("{name} ±1σ");
               if shown(&key) {
-                let (x_min, x_max) = series.points.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), point| (min.min(point[0]), max.max(point[0])));
+                let (x_min, x_max) = series.points.points().iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), point| (min.min(point[0]), max.max(point[0])));
                 let (low, high) = (statistics.mean - statistics.std_dev, statistics.mean + statistics.std_dev);
                 let band = egui_plot::Polygon::new(key.clone(), vec![[x_min, low], [x_max, low], [x_max, high], [x_min, high]]).id(("airframe_band", index));
                 plot_ui.polygon(band.fill_color(tint(color, STD_BAND_ALPHA)).stroke(Stroke::new(0.0, color)).allow_hover(false).highlight(highlighted(&key)));
@@ -517,22 +613,37 @@ impl<'a> Chart2D<'a> {
             continue;
           }
           let highlight = highlighted(&name);
+          let mut points = series.points;
+          // Long lines sorted by x are reduced to a few points per pixel column instead.
+          let mark = match series.kind {
+            SeriesKind::Line if !points.is_sorted() => Some(Mark::Path(LINE_WIDTH)),
+            SeriesKind::Scatter => Some(Mark::Dots(POINT_RADIUS)),
+            _ => None,
+          };
+          if let Some(mark) = mark {
+            match GpuSeries::new(name.clone(), points, color, mark, plot_id.with(("airframe_series", index)), plot_ui) {
+              Ok(series) => {
+                plot_ui.add(series.highlight(highlight));
+                continue;
+              }
+              Err(returned) => points = returned,
+            }
+          }
+
           match series.kind {
             SeriesKind::Line => {
-              let points = &series.points;
-              let sorted = points.windows(2).all(|pair| pair[0][0] <= pair[1][0]);
-              let points = match (points.first(), points.last()) {
-                (Some(first), Some(last)) if sorted && (points.len() > (DECIMATION_FACTOR * columns)) => {
+              let reduced = match (points.points().first(), points.points().last()) {
+                (Some(first), Some(last)) if mark.is_none() && points.points().len() > (DECIMATION_FACTOR * columns) => {
                   let x_range = if follows_data { (first[0], last[0]) } else { (bounds.min()[0], bounds.max()[0]) };
-                  decimate(points, x_range, columns)
+                  points.decimate(x_range, columns)
                 }
-                _ => series.points.into_owned(),
+                _ => points.into_points(),
               };
-              plot_ui.line(egui_plot::Line::new(name, points).color(color).width(2.0).highlight(highlight));
+              plot_ui.line(egui_plot::Line::new(name, reduced).color(color).width(LINE_WIDTH).highlight(highlight));
             }
-            SeriesKind::Scatter => plot_ui.points(egui_plot::Points::new(name, series.points.into_owned()).color(color).radius(3.0).highlight(highlight)),
+            SeriesKind::Scatter => plot_ui.points(egui_plot::Points::new(name, points.into_points()).color(color).radius(POINT_RADIUS).highlight(highlight)),
             SeriesKind::Bars(width) => {
-              let bars = series.points.iter().map(|&[x, height]| egui_plot::Bar::new(x, height).width(width)).collect();
+              let bars = points.points().iter().map(|&[x, height]| egui_plot::Bar::new(x, height).width(width)).collect();
               plot_ui.bar_chart(egui_plot::BarChart::new(name, bars).color(color).highlight(highlight));
             }
           }

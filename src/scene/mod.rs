@@ -2,7 +2,7 @@
 //!
 //! * [`Scene3D`]: the interactive view (camera control and drawing).
 //! * [`OrbitCamera`]: where the view looks from; keep one per view in the app state.
-//! * [`Scene`]: what to draw this frame, as primitives in world coordinates.
+//! * [`Scene`]: what to draw this frame, in world coordinates; [`Scene::layer`] keeps its still parts on the GPU.
 //! * [`Colormap`] / [`ColorBar`]: values to colours, and their legend.
 //! * [`Playback`] / [`PlaybackControls`]: time for animated simulations.
 //!
@@ -30,5 +30,5 @@ pub use camera::OrbitCamera;
 pub use colormap::{ColorBar, Colormap};
 pub use math::Vec3;
 pub use playback::{Playback, PlaybackControls};
-pub use primitives::{Primitive, Scene};
+pub use primitives::Scene;
 pub use view::{Renderer, Scene3D};

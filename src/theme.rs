@@ -170,7 +170,7 @@ impl ThemeColors {
 
 
 /// Colours of one mode (light or dark). Usually derived from [`ThemeColors`] with [`Palette::from_colors`]; any field can be changed afterwards.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash)]
 pub struct Palette {
   /// Main accent: primary buttons, selection, focus outlines.
   pub accent: Color32,
