@@ -9,10 +9,13 @@
 
 
 
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{Align, InnerResponse, RectAlign, Response, Sense, Stroke, Ui, Vec2, Widget};
 
 use crate::buttons::IconButton;
+use crate::choice::{self, Choice};
 use crate::icons::{self, CARET_DOWN, CARET_RIGHT, SIDEBAR, SIDEBAR_SIMPLE};
 use crate::inputs::{LIST_ROW_HEIGHT, LIST_ROW_PADDING};
 use crate::theme::{Theme, palette, tint};
@@ -26,7 +29,7 @@ use crate::theme::{Theme, palette, tint};
 #[must_use = "add it with `ui.add(tabs)`"]
 pub struct Tabs<'a, T: PartialEq + Clone> {
   value: &'a mut T,
-  options: &'a [(T, &'a str)],
+  options: Cow<'a, [(T, &'a str)]>,
 }
 
 
@@ -41,7 +44,19 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
   pub fn new(value: &'a mut T, options: &'a [(T, &'a str)]) -> Self {
     Tabs {
       value,
-      options,
+      options: options.into(),
+    }
+  }
+
+
+  /// Every value of a [`Choice`].
+  pub fn of(value: &'a mut T) -> Self
+  where
+    T: Choice,
+  {
+    Tabs {
+      value,
+      options: choice::options(),
     }
   }
 }
@@ -56,7 +71,7 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
       ui.spacing_mut().item_spacing.x = 0.0;
       let mut changed = false;
 
-      for (option, label) in self.options {
+      for (option, label) in self.options.iter() {
         let selected = option == self.value;
         let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), colors.text);
         let size = Vec2::new(galley.size().x + (2.0 * Self::PADDING), galley.size().y + 12.0);
@@ -106,7 +121,7 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
 #[must_use = "add it with `ui.add(segmented)`"]
 pub struct Segmented<'a, T: PartialEq + Clone> {
   value: &'a mut T,
-  options: &'a [(T, &'a str)],
+  options: Cow<'a, [(T, &'a str)]>,
 }
 
 
@@ -119,7 +134,19 @@ impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
   pub fn new(value: &'a mut T, options: &'a [(T, &'a str)]) -> Self {
     Segmented {
       value,
-      options,
+      options: options.into(),
+    }
+  }
+
+
+  /// Every value of a [`Choice`].
+  pub fn of(value: &'a mut T) -> Self
+  where
+    T: Choice,
+  {
+    Segmented {
+      value,
+      options: choice::options(),
     }
   }
 }
@@ -140,7 +167,7 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
         ui.horizontal(|ui| {
           ui.spacing_mut().item_spacing.x = 2.0;
           let font = egui::TextStyle::Button.resolve(ui.style());
-          for (option, label) in self.options {
+          for (option, label) in self.options.iter() {
             let selected = option == self.value;
             let color = if selected {
               colors.on_accent
@@ -439,6 +466,8 @@ pub enum Logo {
   Placeholder(String),
   /// Image, drawn with the placeholder's rounded corners. A texture loaded once needs nothing else: `Logo::Image(egui::ImageSource::Texture(egui::load::SizedTexture::from_handle(&texture)))` (see the gallery). Files (`egui::include_image!("../assets/logo.png")`, paths, URIs) need egui's image loaders: add `egui_extras` with its `image` feature (`svg` for SVG files) and call `egui_extras::install_image_loaders(&ctx)` once.
   Image(egui::ImageSource<'static>),
+  /// Bytes of a PNG file, e.g. from `include_bytes!`: see [`Logo::png`].
+  Png(&'static [u8]),
 }
 
 
@@ -450,6 +479,29 @@ impl Logo {
   /// Placeholder with `letters` (keep it to one or two).
   pub fn placeholder(letters: impl Into<String>) -> Self {
     Logo::Placeholder(letters.into())
+  }
+
+
+  /// Logo from the bytes of a PNG file, e.g. `Logo::png(include_bytes!("../assets/logo.png"))`. It is read once and stays smooth when drawn smaller; an unreadable file shows nothing.
+  pub fn png(bytes: &'static [u8]) -> Self {
+    Logo::Png(bytes)
+  }
+
+
+  /// Texture of a PNG file, made the first time and then kept by egui.
+  fn texture(ctx: &egui::Context, bytes: &'static [u8]) -> Option<egui::TextureHandle> {
+    // The bytes are part of the program, so where they are identifies them.
+    let id = egui::Id::unique("airframe_logo").with(bytes.as_ptr() as usize);
+    if let Some(texture) = ctx.data(|data| data.get_temp::<Option<egui::TextureHandle>>(id)) {
+      return texture;
+    }
+    let texture = eframe::icon_data::from_png_bytes(bytes).ok().map(|icon| {
+      let image = egui::ColorImage::from_rgba_unmultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
+      let options = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+      ctx.load_texture("airframe_logo", image, options)
+    });
+    ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
+    texture
   }
 
 
@@ -466,6 +518,11 @@ impl Logo {
       }
       Logo::Image(source) => {
         egui::Image::new(source.clone()).fit_to_exact_size(rect.size()).corner_radius(radius).paint_at(ui, rect);
+      }
+      Logo::Png(bytes) => {
+        if let Some(texture) = Self::texture(ui.ctx(), bytes) {
+          egui::Image::new(&texture).fit_to_exact_size(rect.size()).corner_radius(radius).paint_at(ui, rect);
+        }
       }
     }
   }
@@ -547,6 +604,16 @@ impl Sidebar {
         ui.spacing_mut().item_spacing.y = 2.0;
         add_contents(ui)
       })
+  }
+
+
+  /// One item per page in `pages`, with its label and icon; clicking one makes it the current `page`. For the contents of [`Sidebar::show`].
+  pub fn pages<Page: Choice>(ui: &mut Ui, page: &mut Page, pages: &[Page]) {
+    for option in pages {
+      if ui.add(SidebarItem::new(option.icon().unwrap_or_default(), option.label()).selected(page == option)).clicked() {
+        *page = *option;
+      }
+    }
   }
 
 

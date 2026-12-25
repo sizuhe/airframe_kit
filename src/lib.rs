@@ -12,10 +12,12 @@
 //! # Modules
 //! | Module | Components |
 //! |:--|:--|
+//! | [`app_window`] | [`AppWindow`]: size, icon and theme of the app's window |
 //! | [`theme`] | [`Theme`], [`ThemeColors`], [`Palette`], [`Tone`], [`ThemeSwitch`] |
 //! | [`color`] | Oklab mixing, lightness and WCAG contrast helpers used to derive palettes |
 //! | [`buttons`] | [`Button`], [`IconButton`], [`Toggle`], [`Switch`] |
 //! | [`inputs`] | [`TextInput`], [`NumberInput`], [`Slider`], [`Checkbox`], [`Select`], [`Combobox`] |
+//! | [`choice`] | [`Choice`]: enums to pick from in tabs, segmented controls, selects and the sidebar |
 //! | [`feedback`] | [`Alert`], [`Marker`], [`Progress`], [`Spinner`], [`RichTooltip`] |
 //! | [`navigation`] | [`Tabs`], [`Segmented`], [`Accordion`], [`DropdownMenu`], [`MenuItem`], [`Sidebar`] (with a [`Logo`]), [`SidebarItem`] |
 //! | [`layout`] | [`Card`], [`SplitView`], [`GridLayout`], [`Form`], headings |
@@ -24,12 +26,13 @@
 //! | [`bars`] | [`TopBar`], [`StatusBar`], [`Toolbar`] |
 //! | [`window`] | [`Decorations`] (title bar, WhiteSur-style window controls, corner button), [`WindowState`], [`native_options`] |
 //! | [`charts`] | [`Chart2D`] (mean and ±1σ buttons, PDF export, help), [`Statistics`](charts::Statistics) |
+//! | [`samples`] | [`Samples`]: long recordings that charts draw at the same cost whatever their length |
 //! | [`files`] | [`FileDialogs`], [`FileRequest`]: the operating system's own Open / Save / folder dialogs, without blocking the UI |
 //! | [`scene`] | [`Scene3D`] (GPU or CPU renderer; hover info, PDF export, controls help), [`OrbitCamera`], [`Scene`], [`Colormap`], [`ColorBar`], [`Playback`], [`PlaybackControls`] |
 //! | [`perf`] | [`FrameStats`] |
 //!
 //! # 3D scenes and simulations
-//! [`scene`] is a core part of the kit, not an add-on. A [`Scene`] is a list of primitives in world coordinates (lines, points, arrows, triangles, labels), independent of how it is drawn. [`Scene3D`] owns the view: camera control, projection and drawing. It is drawn on the GPU (OpenGL shaders, depth buffer) when available and on the CPU with egui shapes otherwise; [`Scene3D::cache_key`] skips rebuilding and re-uploading a scene that did not change. [`Playback`] drives animated simulations and [`Colormap`] / [`ColorBar`] map values to colours.
+//! [`scene`] is a core part of the kit, not an add-on. A [`Scene`] holds lines, points, arrows, triangles and labels in world coordinates, independent of how they are drawn. [`Scene3D`] owns the view: camera control, projection and drawing. It is drawn on the GPU (OpenGL shaders, depth buffer) when available and on the CPU with egui shapes otherwise; [`Scene3D::cache_key`] skips rebuilding and re-uploading a scene that did not change, and [`Scene::layer`] does it for the still parts of one that does. [`Playback`] drives animated simulations and [`Colormap`] / [`ColorBar`] map values to colours.
 
 
 
@@ -38,27 +41,33 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Licence of the kit (SPDX expression), read from `Cargo.toml`.
 pub const LICENSE: &str = env!("CARGO_PKG_LICENSE");
 
+pub mod app_window;
 pub mod bars;
 pub mod buttons;
 pub mod charts;
+pub mod choice;
 pub mod color;
 pub mod data;
 pub mod dock;
 pub mod feedback;
 pub mod files;
+mod gpu_series;
 pub mod icons;
 pub mod inputs;
 pub mod layout;
 pub mod navigation;
 pub mod perf;
 mod overlay;
+pub mod samples;
 pub mod scene;
 pub mod theme;
 pub mod window;
 
+pub use app_window::AppWindow;
 pub use bars::{StatusBar, Toolbar, TopBar};
 pub use buttons::{Button, IconButton, Size, Switch, Toggle};
 pub use charts::Chart2D;
+pub use choice::Choice;
 pub use data::{Attachment, AttachmentResponse, DataTable};
 pub use dock::{Dock, DockLayout, NodeIndex};
 pub use feedback::{Alert, Marker, Progress, RichTooltip, Spinner};
@@ -67,6 +76,7 @@ pub use inputs::{Checkbox, Combobox, NumberInput, Select, Slider, TextInput};
 pub use layout::{Card, Form, GridLayout, SplitView};
 pub use navigation::{Accordion, DropdownMenu, MenuItem, Logo, Segmented, Sidebar, SidebarItem, Tabs};
 pub use perf::FrameStats;
+pub use samples::Samples;
 pub use scene::{ColorBar, Colormap, OrbitCamera, Playback, PlaybackControls, Renderer, Scene, Scene3D};
 pub use theme::{Palette, Theme, ThemeColors, ThemeSwitch, Tone, palette};
 pub use window::{Decorations, WindowState, native_options};

@@ -11,7 +11,7 @@ For people building apps with Airframe and for working on Airframe itself. What 
 
 ## Gallery
 ```sh
-cargo run --release --example gallery
+cargo run --example gallery
 ```
 
 Every component has a page, and `examples/gallery.rs` is the reference for how to use it: copy from there. Debug builds of egui apps are several times slower; judge smoothness in release builds.
@@ -21,7 +21,7 @@ Every component has a page, and `examples/gallery.rs` is the reference for how t
 ```sh
 rustup target add x86_64-pc-windows-gnu
 sudo apt-get install mingw-w64
-cargo build --release --example gallery --target x86_64-pc-windows-gnu
+cargo build --example gallery --target x86_64-pc-windows-gnu
 ```
 
 The program is `target/x86_64-pc-windows-gnu/release/examples/gallery.exe`. The Windows 11 snap layouts (`window/snap_layout.rs`) only exist in Windows builds.
@@ -65,28 +65,21 @@ opt-level = 2    # smooth debug runs: dependencies optimised, own code still qui
 
 ## Minimal app
 ```rust
-use airframe_kit::{Card, Decorations, Theme, WindowState, native_options};
+use airframe_kit::{AppWindow, Card, Decorations};
 use eframe::egui;
 
-struct App {
-  window: WindowState,
-}
+struct App;
 
 impl eframe::App for App {
   fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-    egui::CentralPanel::default().show(ui, |ui| {
-      ui.add_space(Decorations::TOP_INSET);
+    Decorations::new("My app").show_around(ui, frame, |ui| {
       Card::new().title("Hello").show(ui, |ui| ui.label("Airframe"));
     });
-    Decorations::new("My app").show(ui, frame, &mut self.window);
   }
 }
 
 fn main() -> eframe::Result {
-  eframe::run_native("My app", native_options("My app", [900.0, 600.0], [500.0, 400.0]), Box::new(|creation| {
-    Theme::default().install(&creation.egui_ctx);
-    Ok(Box::new(App { window: WindowState::new(egui::vec2(500.0, 400.0)) }))
-  }))
+  AppWindow::new("My app").size([900.0, 600.0]).run(|_creation| App)
 }
 ```
 
@@ -95,10 +88,12 @@ fn main() -> eframe::Result {
 # Components
 | Module | Components |
 |:--|:--|
+| `app_window` | `AppWindow`: size, icon and theme of the app's window, and running the app |
 | `theme` | `Theme`, `ThemeColors`, `Palette`, `Tone`, `ThemeSwitch` |
 | `color` | Oklab mixing, lightness and WCAG contrast helpers |
 | `buttons` | `Button`, `IconButton`, `Toggle`, `Switch` |
 | `inputs` | `TextInput`, `NumberInput`, `Slider`, `Checkbox`, `Select`, `Combobox` |
+| `choice` | `Choice`: an enum to pick from, for `Tabs::of`, `Segmented::of`, `Select::of` and `Sidebar::pages` |
 | `feedback` | `Alert`, `Marker`, `Progress`, `Spinner`, `RichTooltip` |
 | `navigation` | `Tabs`, `Segmented`, `Accordion`, `DropdownMenu`, `MenuItem`, `Sidebar` (with a `Logo`, and `Sidebar::toggle` for the status bar), `SidebarItem` |
 | `layout` | `Card`, `SplitView`, `GridLayout` (aligned rows, or a free masonry grid with `.masonry(true)`), `Form`, headings |
@@ -107,6 +102,7 @@ fn main() -> eframe::Result {
 | `bars` | `TopBar`, `StatusBar`, `Toolbar` |
 | `window` | `Decorations` (title menu, WhiteSur-style window controls, corner button), `WindowState`, `native_options`, Windows 11 snap layouts |
 | `charts` | `Chart2D` (on `egui_plot`; legend, mean and ±1σ, PDF export, controls help), `Statistics` |
+| `samples` | `Samples`: long recordings that charts draw at the same cost whatever their length |
 | `files` | `FileDialogs`, `FileRequest`: native Open / Save / folder dialogs (on `rfd`); `pdf_from_image` |
 | `scene` | `Scene3D` (GPU or CPU renderer; hover info, PDF export, controls help), `OrbitCamera`, `Scene`, `Colormap`, `ColorBar`, `Playback`, `PlaybackControls` |
 | `perf` | `FrameStats` |
@@ -151,32 +147,36 @@ GridLayout::new("cards").columns(3).min_column_width(240.0).masonry(true).show(u
 
 
 ## Logo and window icon
-The sidebar shows the app's logo in its top-left corner, in line with the window title (`Sidebar::logo`): `Logo::placeholder("A")` until the app has one, then `Logo::Image(...)`, drawn with the same rounded corners. A texture loaded once needs no image loaders; the gallery loads its 256 px PNG with mipmaps, so it stays smooth at 28 px, and uses the same PNG as the window and taskbar icon:
+The sidebar shows the app's logo in its top-left corner, in line with the window title (`Sidebar::logo`): `Logo::placeholder("A")` until the app has one, then `Logo::png(...)`, drawn with the same rounded corners and smooth at any size. The same PNG can be the window and taskbar icon:
 
 ```rust
 const LOGO_PNG: &[u8] = include_bytes!("../assets/logo.png");
 
-let mut options = native_options("My app", [900.0, 600.0], [500.0, 400.0]);
-if let Ok(icon) = eframe::icon_data::from_png_bytes(LOGO_PNG) {
-  options.viewport = options.viewport.with_icon(icon);
-}
-
-// Once, with the egui context (keep the texture in the app's state):
-if let Ok(icon) = eframe::icon_data::from_png_bytes(LOGO_PNG) {
-  let image = egui::ColorImage::from_rgba_unmultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
-  let options = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
-  self.logo = Some(ctx.load_texture("logo", image, options));
-}
+AppWindow::new("My app").icon(LOGO_PNG).run(|_creation| App::default())
 
 // Every frame:
-let logo = match &self.logo {
-  Some(texture) => Logo::Image(egui::ImageSource::Texture(egui::load::SizedTexture::from_handle(texture))),
-  None => Logo::placeholder("A"),
-};
-Sidebar::new("pages").logo(logo).show(ui, |ui| { /* items */ });
+Sidebar::new("pages").logo(Logo::png(LOGO_PNG)).show(ui, |ui| Sidebar::pages(ui, &mut self.page, Page::ALL));
 ```
 
 On Wayland the window icon comes from the app's `.desktop` file, not from the program.
+
+
+## Enums to pick from
+Implement `Choice` once for an enum (its values, their labels and, for pages, their icons) and it works in every widget that picks one:
+
+```rust
+impl Choice for Page {
+  const ALL: &'static [Page] = &[Page::Design, Page::Field];
+  fn label(self) -> &'static str { /* match self */ }
+  fn icon(self) -> Option<&'static str> { /* match self */ }
+}
+
+Sidebar::pages(ui, &mut self.page, Page::ALL);
+ui.add(Tabs::of(&mut self.page));
+ui.add(Select::of("page", &mut self.page));
+```
+
+Options made while the app runs still go in as a list: `Select::new("port", &mut port, &options)`.
 
 
 ## Dock layouts
@@ -232,16 +232,18 @@ Controls (Cmd and Option instead of Ctrl and Alt on macOS):
 ## 3D views
 ```rust
 playback.advance(ui.ctx());
-Scene3D::new(&mut camera).extent(1.0).axis_labels(["x [m]", "y [m]", "z [m]"]).show(ui, |scene| {
-  scene.grid(-1.0, 1.0, 0.1, scene.palette.scene_grid);
-  scene.axes(1.1);
+Scene3D::remembered("field", OrbitCamera::default()).extent(1.0).axis_labels(["x [m]", "y [m]", "z [m]"]).show(ui, |scene| {
+  scene.layer("floor", (), |scene| {
+    scene.grid(-1.0, 1.0, 0.1, scene.palette.scene_grid);
+    scene.axes(1.1);
+  });
   scene.vector_field(&field_at(playback.time), 0.2, Colormap::Viridis, (0.0, 1.0));
 });
 ui.add(ColorBar::new(Colormap::Viridis, 0.0, 1.0).label("|B| [µT]"));
 ui.add(PlaybackControls::new(&mut playback));
 ```
 
-A `Scene` is a list of primitives in world coordinates (lines, points, arrows, triangles, labels) plus helpers (grids, axes, boxes, surfaces, vector fields). `Scene3D` owns the view: camera control, projection and drawing.
+A `Scene` holds lines, points, arrows, triangles and labels in world coordinates, with helpers for grids, axes, boxes, meshes, surfaces and vector fields. `Scene3D` owns the view: camera control, projection and drawing. `Scene3D::remembered` keeps the camera itself; use `Scene3D::new(&mut camera)` when the app reads or moves it, with an `.id_salt(...)` for each view when several share a parent.
 
 Like the charts, it shows ⓘ and PDF buttons in the bottom-right corner while the pointer is over it (`.help(false)` and `.export(false)` remove them). Hovering shows what is under the pointer, marked with a ring: a point, an arrow (with its length) or a surface, with its coordinates, named by `.axis_labels(...)`. To show something else there, such as a field value at that spot, give `.hover_lines(|position| ...)`: it gets the position under the pointer in world coordinates and returns the lines (name, value) of the box.
 
@@ -283,19 +285,21 @@ Frames follow the monitor's refresh rate (eframe's vsync), 60, 144 or 240 Hz, an
 
 
 ## 3D rendering
-`Scene3D` draws on the GPU (OpenGL shaders, depth buffer) when it can, and falls back to egui shapes on the CPU otherwise (`scene::gpu::active_renderer(ctx)` says which one and why). The GPU path needs a depth buffer: `native_options` asks for one. Force a renderer with `.renderer(Renderer::Cpu)`.
+`Scene3D` draws on the GPU (OpenGL shaders, depth buffer) when it can, and falls back to egui shapes on the CPU otherwise (`scene::gpu::active_renderer(ctx)` says which one and why). The GPU path needs OpenGL 3.3 (or ES 3.0) and a depth buffer: `AppWindow` and `native_options` ask for eframe's glow renderer and the buffer. With eframe's wgpu renderer the views use the CPU. Force a renderer with `.renderer(Renderer::Cpu)`.
 
 
 ## Building scenes every frame
-Animated scenes are rebuilt every frame, so keep the closure cheap: compute values once and reuse them (`Scene::surface` evaluates each grid height once). The GPU renderer then fills one vertex buffer; the CPU fallback draws neighbouring triangles as one mesh. The hover box projects the scene's points, arrows and triangles only while the pointer is over the view and the view is not being dragged.
+Animated scenes are rebuilt every frame, so keep the closure cheap: compute values once and reuse them (`Scene::surface` evaluates each grid height once). The scene is stored as the GPU reads it, so a point, line or arrow costs 20 to 32 bytes and a triangle of a mesh or surface about 20. Use `Scene::mesh` rather than many `Scene::triangle` calls: corners shared by several triangles are then stored once.
 
 
-## Static scenes
-Pass `.cache_key(...)` with anything that identifies the scene's content (e.g. the inputs it is drawn from). The scene is then only rebuilt and re-uploaded when the key changes; turning the camera only changes a few GPU uniforms. Leave it out for animations.
+## Still parts of a scene
+Put what does not change in a layer: `scene.layer("mesh", key, |scene| ...)`. It is only rebuilt and uploaded when `key` changes, while the rest of the scene is animated around it. When nothing in the scene changes, `.cache_key(...)` does the same for all of it. Turning the camera then only changes a few GPU uniforms. A change of theme or mode also rebuilds both, because the colours are part of them.
+
+The hover box looks at the scene in blocks of 256 elements and only at the blocks under the pointer, so hovering a big scene is cheap too.
 
 
 ## Charts
-Pass large series by reference (`.line("Signal", &samples)`) so they are not copied every frame. Line series sorted by x are drawn from the lowest and highest point of each pixel column when they have more than 4 points per column, so peaks stay visible and a 100 000-point series costs about as much as a few thousand points. Scatter and bar series are drawn as given. Mean and σ are computed only while their button is on, in two passes over the values, without copying them.
+Keep long recordings in a `Samples` in the app's state, add points with `push` and pass it by reference (`.line("Signal", &self.samples)`). It keeps the lowest and highest value of every block of points, so a line sorted by x, drawn from the lowest and highest point of each pixel column, costs about the same for ten thousand points as for millions; mean and σ are always ready. A slice also works, but all its points are read in every frame. Scatter series and lines that are not sorted by x are drawn on the GPU from 2 000 points; from a `Samples` they are uploaded only when points are added. Bar series are drawn as given.
 
 
 ## Tables and long lists
@@ -303,7 +307,7 @@ Pass large series by reference (`.line("Signal", &samples)`) so they are not cop
 
 
 ## Measuring
-`FrameStats` gives a smoothed CPU time per frame and frame rate (`stats.label()`), and prints them once a second when `AIRFRAME_FRAME_LOG` is set. Apps stay idle (0 % CPU) when nothing changes: Airframe only requests repaints for animations, playback and indeterminate progress bars.
+`FrameStats` gives a smoothed CPU time per frame and frame rate (`stats.label()`), and prints them once a second when `AIRFRAME_FRAME_LOG` is set. `cargo run --example bench` times charts and 3D views of several sizes; add a word to run only the scenarios that contain it. On Linux with Mesa, `GALLIUM_NOOP=1` leaves out the GPU's share. Apps stay idle (0 % CPU) when nothing changes: Airframe only requests repaints for animations, playback and indeterminate progress bars.
 
 
 
@@ -312,17 +316,20 @@ Pass large series by reference (`.line("Signal", &samples)`) so they are not cop
 | Path | Contents |
 |:--|:--|
 | `src/lib.rs` | Module list, re-exports, `VERSION` and `LICENSE` (read from `Cargo.toml`) |
+| `src/app_window.rs`, `src/choice.rs` | Window and start of an app; enums to pick from |
 | `src/theme.rs`, `src/color.rs` | Themes and palettes; Oklab colour maths and contrast checks |
 | `src/icons.rs` | Phosphor icons, and centring of icons and text by their visible shape |
 | `src/buttons.rs`, `src/inputs.rs`, `src/feedback.rs`, `src/navigation.rs` | Widgets |
 | `src/layout.rs`, `src/dock.rs`, `src/data.rs`, `src/bars.rs` | Cards, grids, forms, dock layouts, tables, attachments, bars |
-| `src/charts.rs` | `Chart2D`, its legend and statistics |
+| `src/charts.rs`, `src/samples.rs` | `Chart2D`, its legend and statistics; `Samples` |
+| `src/gpu_series.rs` | Internal: series of a chart drawn by the OpenGL renderer |
 | `src/overlay.rs` | Internal: hover box, corner buttons (ⓘ, PDF) and PDF export, shared by charts and 3D views |
 | `src/files.rs` | Native file dialogs, PDF writer |
 | `src/perf.rs` | `FrameStats` |
 | `src/window/` | Window decorations; `snap_layout.rs`: Windows 11 snap layouts |
 | `src/scene/` | 3D: camera, primitives, view and CPU renderer (`view.rs`), OpenGL renderer (`gpu.rs`), colour maps, playback, vector maths |
 | `examples/gallery.rs` | The gallery: one page per component group |
+| `examples/bench.rs` | Times of the charts and 3D views |
 | `assets/logo/` | The Airframe logo: SVG sources (dark and light variations) and the dark one rendered at 256 px, the gallery's window icon and sidebar logo |
 | `docs/images/` | Screenshots for the README |
 
@@ -344,7 +351,7 @@ There are no unit tests in the repository: components are checked by building an
 ```sh
 cargo clippy --all-targets    # no warnings
 cargo doc --no-deps           # no warnings
-cargo run --release --example gallery
+cargo run --example gallery
 ```
 
 In the gallery, go through every page in light and dark mode, with both presets. Pages with interaction to try by hand: charts (hover, μ / σ, legend clicks, zoom, PDF export), 3D (hover, turn, PDF export), file menu and attachments (native dialogs), dock layout (drag panels).

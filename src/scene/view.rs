@@ -13,14 +13,14 @@
 use eframe::egui;
 use egui::{Align2, Color32, FontId, Mesh, PointerButton, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2};
 
-use std::hash::{Hash, Hasher};
+use std::hash::Hash;
 use std::sync::Arc;
 
 use crate::overlay::{PdfExport, corner_buttons, format_value, hover_box};
 use crate::scene::camera::OrbitCamera;
-use crate::scene::gpu::{self, GpuFrame, GpuStatus};
+use crate::scene::gpu::{self, GpuFrame, GpuView};
 use crate::scene::math::{Vec3, cross, dot, norm, normalize, sub};
-use crate::scene::primitives::{Primitive, Scene};
+use crate::scene::primitives::{Block, Layer, Scene, double, hash_of};
 use crate::theme::{darken, palette};
 
 
@@ -45,6 +45,9 @@ const GIZMO_OFFSET: f32 = 36.0;
 const PICK_DISTANCE: f32 = 6.0;
 const PICK_RING: f32 = 4.0;
 
+/// Margin of the search for triangles under the pointer, only for rounding \[px\].
+const ROUNDING_MARGIN: f32 = 0.5;
+
 /// Controls listed by the help button.
 const HELP: [(&str, &str); 5] = [
   ("Left drag", "turn the view"),
@@ -58,58 +61,67 @@ const HELP: [(&str, &str); 5] = [
 
 // ==================== FUNCTIONS ====================
 /// CPU renderer: projects and sorts the scene, then paints it into `rect`.
-fn render_cpu(ui: &Ui, rect: Rect, camera: &OrbitCamera, extent: f64, scene: &Scene) {
+fn render_cpu(ui: &Ui, rect: Rect, camera: &OrbitCamera, extent: f64, layers: &[Layer]) {
   let painter = ui.painter_at(rect);
   let light = camera.toward_camera();
-  let project = |point| camera.project(point, rect, extent);
+  let projector = camera.projector(rect, extent);
+  let project = |point: [f32; 3]| projector.project(double(point));
+  let color_of = |[r, g, b, a]: [u8; 4]| Color32::from_rgba_premultiplied(r, g, b, a);
 
   // (depth, item): larger depth is nearer, so it is painted later.
-  let mut shapes: Vec<(f32, CpuItem)> = Vec::with_capacity(scene.primitives.len());
+  let mut shapes: Vec<(f32, CpuItem)> = Vec::new();
 
-  for primitive in &scene.primitives {
-    match *primitive {
-      Primitive::Line { start, end, stroke } => {
-        if let (Some((a, depth_a)), Some((b, depth_b))) = (project(start), project(end)) {
-          shapes.push(((depth_a + depth_b) / 2.0, CpuItem::Shape(Shape::line_segment([a, b], stroke))));
-        }
-      }
-      Primitive::Point { position, radius, color } => {
-        if let Some((point, depth)) = project(position) {
-          shapes.push((depth, CpuItem::Shape(Shape::circle_filled(point, radius, color))));
-        }
-      }
-      Primitive::Arrow { origin, tip, color, width } => {
-        let (Some((a, depth_a)), Some((b, depth_b))) = (project(origin), project(tip)) else {
-          continue;
-        };
-        let depth = (depth_a + depth_b) / 2.0;
-        let length = (b - a).length();
-        if length < 0.5 {
-          continue;
-        }
+  for layer in layers {
+    let geometry = &layer.geometry;
 
-        // Head in screen space: a third of the arrow, at most a few line widths.
-        let direction = (b - a) / length;
-        let normal = Vec2::new(-direction.y, direction.x);
-        let head = (length * 0.35).min(6.0 + (2.5 * width));
-        let base = b - (direction * head);
-        shapes.push((depth, CpuItem::Shape(Shape::line_segment([a, base], Stroke::new(width, color)))));
-        shapes.push((depth, CpuItem::Shape(Shape::convex_polygon(vec![b, base + (normal * head * 0.45), base - (normal * head * 0.45)], color, Stroke::NONE))));
+    // Corners shared by several triangles are projected once.
+    let projected: Vec<Option<(Pos2, f32)>> = geometry.vertices.iter().map(|vertex| project(vertex.position)).collect();
+    for triangle in &geometry.triangles {
+      let [Some((a, depth_a)), Some((b, depth_b)), Some((c, depth_c))] = triangle.map(|index| projected[index as usize]) else {
+        continue;
+      };
+      let color = color_of(geometry.vertices[triangle[2] as usize].color);
+      let fill = if geometry.flat {
+        color
+      } else {
+        let corners = geometry.corners(triangle).map(double);
+        let normal = normalize(cross(sub(corners[1], corners[0]), sub(corners[2], corners[0])));
+        let facing = dot(normal, light).abs() as f32;
+        darken(color, AMBIENT_LIGHT + ((1.0 - AMBIENT_LIGHT) * facing))
+      };
+      shapes.push(((depth_a + depth_b + depth_c) / 3.0, CpuItem::Triangle([a, b, c], fill)));
+    }
+
+    for line in &geometry.lines {
+      if let (Some((a, depth_a)), Some((b, depth_b))) = (project(line.start), project(line.end)) {
+        shapes.push(((depth_a + depth_b) / 2.0, CpuItem::Shape(Shape::line_segment([a, b], Stroke::new(line.width, color_of(line.color))))));
       }
-      Primitive::Triangle { ref corners, color } => {
-        let (Some((a, depth_a)), Some((b, depth_b)), Some((c, depth_c))) = (project(corners[0]), project(corners[1]), project(corners[2])) else {
-          continue;
-        };
-        let fill = if scene.shading {
-          let normal = normalize(cross(sub(corners[1], corners[0]), sub(corners[2], corners[0])));
-          let facing = dot(normal, light).abs() as f32;
-          darken(color, AMBIENT_LIGHT + ((1.0 - AMBIENT_LIGHT) * facing))
-        } else {
-          color
-        };
-        shapes.push(((depth_a + depth_b + depth_c) / 3.0, CpuItem::Triangle([a, b, c], fill)));
+    }
+
+    for dot in &geometry.dots {
+      if let Some((point, depth)) = project(dot.position) {
+        shapes.push((depth, CpuItem::Shape(Shape::circle_filled(point, dot.radius, color_of(dot.color)))));
       }
-      Primitive::Label { .. } => {}
+    }
+
+    for arrow in &geometry.arrows {
+      let (Some((a, depth_a)), Some((b, depth_b))) = (project(arrow.start), project(arrow.end)) else {
+        continue;
+      };
+      let depth = (depth_a + depth_b) / 2.0;
+      let length = (b - a).length();
+      if length < 0.5 {
+        continue;
+      }
+
+      // Head in screen space: a third of the arrow, at most a few line widths.
+      let color = color_of(arrow.color);
+      let direction = (b - a) / length;
+      let normal = Vec2::new(-direction.y, direction.x);
+      let head = (length * 0.35).min(6.0 + (2.5 * arrow.width));
+      let base = b - (direction * head);
+      shapes.push((depth, CpuItem::Shape(Shape::line_segment([a, base], Stroke::new(arrow.width, color)))));
+      shapes.push((depth, CpuItem::Shape(Shape::convex_polygon(vec![b, base + (normal * head * 0.45), base - (normal * head * 0.45)], color, Stroke::NONE))));
     }
   }
 
@@ -142,14 +154,13 @@ fn render_cpu(ui: &Ui, rect: Rect, camera: &OrbitCamera, extent: f64, scene: &Sc
 
 
 /// Text labels of the scene, painted on top by egui (both renderers).
-fn render_labels(ui: &Ui, rect: Rect, camera: &OrbitCamera, extent: f64, scene: &Scene) {
+fn render_labels(ui: &Ui, rect: Rect, camera: &OrbitCamera, extent: f64, layers: &[Layer]) {
   let painter = ui.painter_at(rect);
+  let projector = camera.projector(rect, extent);
 
-  for primitive in &scene.primitives {
-    if let Primitive::Label { position, text, color, size } = primitive
-      && let Some((point, _)) = camera.project(*position, rect, extent)
-    {
-      painter.text(point, Align2::CENTER_CENTER, text, FontId::proportional(*size), *color);
+  for label in layers.iter().flat_map(|layer| &layer.geometry.labels) {
+    if let Some((point, _)) = projector.project(label.position) {
+      painter.text(point, Align2::CENTER_CENTER, &label.text, FontId::proportional(label.size), label.color);
     }
   }
 }
@@ -201,35 +212,51 @@ fn barycentric(point: Pos2, [a, b, c]: [Pos2; 3]) -> Option<[f32; 3]> {
 }
 
 
-/// What is under `pointer`: of the points and arrows within a few pixels and the triangles under it, the one closest to the camera.
-fn pick(scene: &Scene, camera: &OrbitCamera, rect: Rect, extent: f64, pointer: Pos2) -> Option<Picked> {
-  let project = |point| camera.project(point, rect, extent);
-  // Closest so far: depth (larger is closer), title, position, arrow length and mark.
-  let mut best: Option<(f32, &'static str, Vec3, Option<f64>, Pos2)> = None;
+/// What is under `pointer`: of the points and arrows within a few pixels and the triangles under it, the one closest to the camera. Elements are looked at in blocks, and only in those the line of sight passes through.
+fn pick(layers: &[Layer], camera: &OrbitCamera, rect: Rect, extent: f64, pointer: Pos2) -> Option<Picked> {
+  let projector = camera.projector(rect, extent);
+  let project = |point: [f32; 3]| projector.project(double(point));
+  let sees = |block: &&Block, margin: f32| projector.sees_box(pointer, block.min, block.max, f64::from(margin));
+  // Closest so far, with its depth (larger is closer).
+  let mut best: Option<(f32, Picked)> = None;
   let mut consider = |depth: f32, title: &'static str, position: Vec3, length: Option<f64>, mark: Pos2| {
-    if best.is_none_or(|(closest, ..)| depth > closest) {
-      best = Some((depth, title, position, length, mark));
+    if best.as_ref().is_none_or(|(closest, _)| depth > *closest) {
+      best = Some((depth, Picked { title, position, length, mark }));
     }
   };
 
-  for primitive in &scene.primitives {
-    match *primitive {
-      Primitive::Point { position, radius, .. } => {
-        if let Some((at, depth)) = project(position)
-          && at.distance(pointer) <= (radius + PICK_DISTANCE)
+  for layer in layers {
+    let geometry = &layer.geometry;
+    let blocks = geometry.blocks();
+
+    // The margins of the blocks are for their thickest element.
+    let radius = geometry.dots.iter().map(|dot| dot.radius).fold(0.0, f32::max);
+    for block in blocks.dots.iter().filter(|block| sees(block, radius + PICK_DISTANCE)) {
+      for dot in &geometry.dots[block.start..block.end] {
+        if let Some((at, depth)) = project(dot.position)
+          && at.distance(pointer) <= (dot.radius + PICK_DISTANCE)
         {
-          consider(depth, "Point", position, None, at);
+          consider(depth, "Point", double(dot.position), None, at);
         }
       }
-      Primitive::Arrow { origin, tip, width, .. } => {
-        if let (Some((a, depth_a)), Some((b, depth_b))) = (project(origin), project(tip))
-          && segment_distance(pointer, a, b) <= ((width / 2.0) + PICK_DISTANCE)
+    }
+
+    let width = geometry.arrows.iter().map(|arrow| arrow.width).fold(0.0, f32::max);
+    for block in blocks.arrows.iter().filter(|block| sees(block, (width / 2.0) + PICK_DISTANCE)) {
+      for arrow in &geometry.arrows[block.start..block.end] {
+        if let (Some((a, depth_a)), Some((b, depth_b))) = (project(arrow.start), project(arrow.end))
+          && segment_distance(pointer, a, b) <= ((arrow.width / 2.0) + PICK_DISTANCE)
         {
+          let (origin, tip) = (double(arrow.start), double(arrow.end));
           consider((depth_a + depth_b) / 2.0, "Arrow", origin, Some(norm(sub(tip, origin))), a);
         }
       }
-      Primitive::Triangle { ref corners, .. } => {
-        let (Some((a, depth_a)), Some((b, depth_b)), Some((c, depth_c))) = (project(corners[0]), project(corners[1]), project(corners[2])) else {
+    }
+
+    for block in blocks.triangles.iter().filter(|block| sees(block, ROUNDING_MARGIN)) {
+      for triangle in &geometry.triangles[block.start..block.end] {
+        let corners = geometry.corners(triangle);
+        let [Some((a, depth_a)), Some((b, depth_b)), Some((c, depth_c))] = corners.map(project) else {
           continue;
         };
         if let Some(weights) = barycentric(pointer, [a, b, c])
@@ -237,15 +264,14 @@ fn pick(scene: &Scene, camera: &OrbitCamera, rect: Rect, extent: f64, pointer: P
         {
           // Screen-space weights: close enough for the small triangles of a surface.
           let depth = (weights[0] * depth_a) + (weights[1] * depth_b) + (weights[2] * depth_c);
-          let position = [0, 1, 2].map(|axis| weights.iter().zip(corners).map(|(weight, corner)| f64::from(*weight) * corner[axis]).sum());
+          let position = [0, 1, 2].map(|axis| weights.iter().zip(&corners).map(|(weight, corner)| f64::from(*weight) * f64::from(corner[axis])).sum());
           consider(depth, "Surface", position, None, pointer);
         }
       }
-      Primitive::Line { .. } | Primitive::Label { .. } => {}
     }
   }
 
-  best.map(|(_, title, position, length, mark)| Picked { title, position, length, mark })
+  best.map(|(_, picked)| picked)
 }
 
 
@@ -282,7 +308,7 @@ enum CpuItem {
 /// Which renderer a [`Scene3D`] uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Renderer {
-  /// GPU when it works (OpenGL backend, GLSL 1.40 / ES 3.00, depth buffer), otherwise CPU.
+  /// GPU when it works (OpenGL 3.3 / ES 3.0 backend, depth buffer), otherwise CPU.
   #[default]
   Auto,
   /// GPU only; still falls back to the CPU if the GPU renderer failed.
@@ -292,18 +318,22 @@ pub enum Renderer {
 }
 
 
-/// What a view remembers between frames: the last scene and its key, and how long it has waited for the GPU.
+/// What a view remembers between frames: the last scene and its key.
 #[derive(Clone, Default)]
 struct ViewMemory {
   /// Cache key of the stored scene (`None` = rebuilt every frame).
   key: Option<u64>,
-  scene: Option<Arc<Scene>>,
-  /// GPU vertices of `scene`, built on first GPU use.
-  vertices: Option<Arc<Vec<f32>>>,
-  /// Increases every time the scene is rebuilt; the GPU re-uploads when it changes.
-  version: u64,
-  /// Frames drawn while the GPU status was still unknown.
-  pending_frames: u32,
+  /// The scene; empty before the first frame.
+  layers: Arc<Vec<Layer>>,
+}
+
+
+/// Where the camera of a view lives.
+enum ViewCamera<'a> {
+  /// In the app's state.
+  App(&'a mut OrbitCamera),
+  /// In egui's memory, starting as this one.
+  Remembered(OrbitCamera),
 }
 
 
@@ -314,7 +344,7 @@ type HoverLines<'a> = Box<dyn FnOnce(Vec3) -> Vec<(String, String)> + 'a>;
 /// Interactive 3D view: left-drag rotates, right-drag / middle-drag / Shift+drag moves, scroll zooms, double-click resets the camera. Hovering shows what is under the pointer; ⓘ and PDF buttons appear in the bottom-right corner.
 #[must_use = "call `.show(ui, |scene| ...)`"]
 pub struct Scene3D<'a> {
-  camera: &'a mut OrbitCamera,
+  camera: ViewCamera<'a>,
   extent: f64,
   height: Option<f32>,
   gizmo: bool,
@@ -331,7 +361,19 @@ pub struct Scene3D<'a> {
 
 
 impl<'a> Scene3D<'a> {
+  /// View whose camera is part of the app's state, so the app can read and move it. Give several views in the same parent an [`Scene3D::id_salt`] each.
   pub fn new(camera: &'a mut OrbitCamera) -> Self {
+    Self::with_camera(ViewCamera::App(camera))
+  }
+
+
+  /// View that remembers its own camera, starting at `home`; a double click returns there. `id_salt` must be unique among the views of the same parent.
+  pub fn remembered(id_salt: impl egui::AsIdSalt, home: OrbitCamera) -> Self {
+    Self::with_camera(ViewCamera::Remembered(home)).id_salt(id_salt)
+  }
+
+
+  fn with_camera(camera: ViewCamera<'a>) -> Self {
     Scene3D {
       camera,
       extent: 1.0,
@@ -356,11 +398,9 @@ impl<'a> Scene3D<'a> {
   }
 
 
-  /// Rebuilds the scene only when `key` changes (e.g. a hash of the inputs, or a simulation step counter). Without it the scene is rebuilt every frame, which is right for animations.
+  /// Rebuilds the scene only when `key` changes (e.g. a hash of the inputs, or a simulation step counter), the light / dark mode or the theme. Without it the scene is rebuilt every frame, which is right for animations; keep the still parts of one in a [`Scene::layer`].
   pub fn cache_key(mut self, key: impl Hash) -> Self {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    key.hash(&mut hasher);
-    self.cache_key = Some(hasher.finish());
+    self.cache_key = Some(hash_of(key));
     self
   }
 
@@ -432,7 +472,24 @@ impl<'a> Scene3D<'a> {
   pub fn show(self, ui: &mut Ui, build: impl FnOnce(&mut Scene)) -> Response {
     let size = Vec2::new(ui.available_width(), self.height.unwrap_or(ui.available_height()));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    let camera = self.camera;
+    let view_id = ui.make_persistent_id(self.id_salt.unwrap_or(egui::IdSalt::new("airframe_scene3d")));
+    let camera_id = view_id.with("camera");
+    let mut remembered;
+    let (camera, remember) = match self.camera {
+      ViewCamera::App(camera) => (camera, false),
+      ViewCamera::Remembered(home) => {
+        remembered = ui.data(|data| data.get_temp(camera_id)).unwrap_or(home);
+        (&mut remembered, true)
+      }
+    };
+
+    // Two views with the same id would rebuild each other's scene in every frame: egui then shows a warning in debug builds.
+    ui.ctx().check_for_id_clash(view_id, rect, "Scene3D");
+
+    // Scrolled out of sight, or no room: nothing to draw. The scene is kept.
+    if !ui.is_rect_visible(rect) {
+      return response;
+    }
 
     // ---------- CAMERA CONTROL ----------
     let drag = response.drag_delta();
@@ -454,52 +511,33 @@ impl<'a> Scene3D<'a> {
     }
 
     // ---------- SCENE ----------
-    let view_id = ui.make_persistent_id(self.id_salt.unwrap_or(egui::IdSalt::new("airframe_scene3d")));
     // While the PDF screenshot is taken, the view is drawn without the hover box and buttons.
     let mut export = PdfExport::load(ui, view_id, "scene.pdf");
     let capturing = export.capturing;
-    let mut memory: ViewMemory = ui.data(|data| data.get_temp(view_id)).unwrap_or_default();
-    let dark_mode = ui.visuals().dark_mode;
-    // The theme is baked into the scene's colours, so a theme change also rebuilds it.
-    let key = self.cache_key.map(|key| key ^ u64::from(dark_mode));
-    if key.is_none() || key != memory.key || memory.scene.is_none() {
-      let mut scene = Scene::new(palette(ui));
+    let mut memory: ViewMemory = ui.data_mut(|data| data.remove_temp(view_id)).unwrap_or_default();
+    // The theme is baked into the scene's colours, so a change of theme or mode also rebuilds it.
+    let palette = palette(ui);
+    let key = self.cache_key.map(|key| hash_of((key, palette)));
+    if key.is_none() || key != memory.key || memory.layers.is_empty() {
+      // The last frame is drawn by now, so its layers and its memory can usually be taken over instead of copied.
+      let mut scene = Scene::new(palette, Arc::unwrap_or_clone(memory.layers));
       build(&mut scene);
-      memory.scene = Some(Arc::new(scene));
-      memory.vertices = None;
-      memory.version = memory.version.wrapping_add(1);
+      memory.layers = Arc::new(scene.finish());
       memory.key = key;
     }
-    let scene = memory.scene.clone().expect("the scene was just built");
-
-    // ---------- RENDERER ----------
-    let state = gpu::shared_state(ui.ctx());
-    let mut status = state.lock().map(|state| state.status.clone()).unwrap_or(GpuStatus::Failed("lock".into()));
-    if status == GpuStatus::Unknown && memory.pending_frames >= gpu::MAX_PENDING_FRAMES {
-      // The paint callback never ran: not an OpenGL backend.
-      status = GpuStatus::Failed("the GPU callback did not run (not an OpenGL backend)".into());
-      if let Ok(mut state) = state.lock() {
-        state.status = status.clone();
-      }
-    }
-    let use_gpu = self.renderer != Renderer::Cpu && !matches!(status, GpuStatus::Failed(_));
+    let layers = memory.layers.clone();
 
     // ---------- DRAWING ----------
     if let Some(color) = self.background {
       ui.painter().rect_filled(rect, 0.0, color);
     }
-    if use_gpu {
-      let vertices = memory.vertices.get_or_insert_with(|| Arc::new(gpu::build_vertices(&scene))).clone();
-      let frame = GpuFrame { vertices, version: memory.version, camera: *camera, extent: self.extent, shading: scene.shading };
-      ui.painter().add(gpu::paint_callback(rect, view_id, frame, state, ui.ctx().clone()));
-      if status == GpuStatus::Unknown {
-        memory.pending_frames += 1;
-        ui.ctx().request_repaint();
-      }
+    if self.renderer != Renderer::Cpu && gpu::usable(ui.ctx(), rect) {
+      let frame = GpuFrame { layers: layers.clone(), view: GpuView::orbit(camera, rect, self.extent) };
+      ui.painter().add(gpu::paint_callback(rect, view_id, frame, gpu::shared_state(ui.ctx()), ui.ctx().clone()));
     } else {
-      render_cpu(ui, rect, camera, self.extent, &scene);
+      render_cpu(ui, rect, camera, self.extent, &layers);
     }
-    render_labels(ui, rect, camera, self.extent, &scene);
+    render_labels(ui, rect, camera, self.extent, &layers);
     if self.gizmo {
       axis_gizmo(ui, rect, camera);
     }
@@ -509,13 +547,13 @@ impl<'a> Scene3D<'a> {
     if !capturing
       && !response.dragged()
       && let Some(pointer) = response.hover_pos()
-      && let Some(picked) = pick(&scene, camera, rect, self.extent, pointer)
+      && let Some(picked) = pick(&layers, camera, rect, self.extent, pointer)
     {
       let lines = match self.hover_lines {
         Some(hover_lines) => hover_lines(picked.position),
         None => picked.lines(&self.axis_labels),
       };
-      ui.painter_at(rect).circle_stroke(picked.mark, PICK_RING, Stroke::new(1.5, palette(ui).text_strong));
+      ui.painter_at(rect).circle_stroke(picked.mark, PICK_RING, Stroke::new(1.5, palette.text_strong));
       hover_box(ui, rect, pointer, Some(picked.title), &lines);
     }
     let buttons = !capturing && ui.rect_contains_pointer(rect);
@@ -523,6 +561,10 @@ impl<'a> Scene3D<'a> {
     export.store(ui, view_id);
 
     ui.data_mut(|data| data.insert_temp(view_id, memory));
+    if remember {
+      let camera = *camera;
+      ui.data_mut(|data| data.insert_temp(camera_id, camera));
+    }
     response
   }
 }

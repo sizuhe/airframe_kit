@@ -193,9 +193,9 @@ pub struct Progress {
 
 impl Progress {
   /// `fraction` from 0 (empty) to 1 (full); values outside are clamped.
-  pub fn new(fraction: f32) -> Self {
+  pub fn new(fraction: impl egui::emath::Numeric) -> Self {
     Progress {
-      fraction: Some(fraction.clamp(0.0, 1.0)),
+      fraction: Some((fraction.to_f64() as f32).clamp(0.0, 1.0)),
       label: None,
       tone: Tone::Accent,
       height: 8.0,

@@ -11,6 +11,7 @@ use egui::{Margin, RectAlign, RichText, Stroke};
 
 use airframe_kit::layout::right_aligned;
 use airframe_kit::scene::Vec3;
+use airframe_kit::scene::math::{dot, norm, normalize, scale, sub};
 use airframe_kit::buttons::Size;
 use airframe_kit::*;
 
@@ -24,9 +25,8 @@ const APP_NAME: &str = "Airframe gallery";
 /// Airframe logo (dark variation, 256 × 256 px), rendered from `assets/logo/airframe-dark.svg`: window icon and sidebar logo.
 const LOGO_PNG: &[u8] = include_bytes!("../assets/logo/airframe-dark-256.png");
 
-/// Initial and smallest window size \[px\].
+/// Initial window size \[px\].
 const WINDOW_SIZE: [f32; 2] = [1280.0, 840.0];
-const WINDOW_SIZE_MIN: [f32; 2] = [500.0, 400.0];
 
 /// Duration of the demo simulation loop \[s\].
 const SIMULATION_DURATION: f64 = 8.0;
@@ -35,36 +35,17 @@ const SIMULATION_DURATION: f64 = 8.0;
 
 // ==================== FUNCTIONS ====================
 fn main() -> eframe::Result {
-  let mut options = native_options(APP_NAME, WINDOW_SIZE, WINDOW_SIZE_MIN);
-  // The Airframe logo as the window and taskbar icon (Wayland takes it from the app's .desktop file instead).
-  if let Ok(icon) = eframe::icon_data::from_png_bytes(LOGO_PNG) {
-    options.viewport = options.viewport.with_icon(icon);
-  }
-
-  eframe::run_native(APP_NAME, options, Box::new(|creation| {
-    // Light / dark follows the system until changed in the settings menu.
-    Theme::default().install(&creation.egui_ctx);
-    Ok(Box::new(Gallery::new(&creation.egui_ctx)))
-  }))
-}
-
-
-/// The Airframe logo as a texture for the sidebar, mipmapped so the 256 px image stays smooth at 28 px. `None` if the PNG cannot be read (the sidebar then shows the placeholder).
-fn logo_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-  let icon = eframe::icon_data::from_png_bytes(LOGO_PNG).ok()?;
-  let image = egui::ColorImage::from_rgba_unmultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
-  let options = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
-  Some(ctx.load_texture("airframe_logo", image, options))
+  // Light / dark follows the system until changed in the settings menu.
+  AppWindow::new(APP_NAME).size(WINDOW_SIZE).icon(LOGO_PNG).run(|_creation| Gallery::new())
 }
 
 
 /// Field of a magnetic dipole along `axis` at the origin, at `point` (arbitrary units, 1/r³).
 fn dipole_field(point: Vec3, axis: Vec3) -> Vec3 {
-  let r = (point[0].powf(2.0) + point[1].powf(2.0) + point[2].powf(2.0)).sqrt().max(0.15);
-  let unit = [point[0] / r, point[1] / r, point[2] / r];
-  let projection = (axis[0] * unit[0]) + (axis[1] * unit[1]) + (axis[2] * unit[2]);
+  let r = norm(point).max(0.15);
+  let unit = scale(point, 1.0 / r);
 
-  [0, 1, 2].map(|i| ((3.0 * projection * unit[i]) - axis[i]) / r.powf(3.0))
+  scale(sub(scale(unit, 3.0 * dot(axis, unit)), axis), 1.0 / r.powf(3.0))
 }
 
 
@@ -90,9 +71,14 @@ impl Page {
   const STATUS_BAR: [Page; 2] = [Page::Simulation, Page::Charts];
   /// Pages reached from the sidebar (only there).
   const SIDEBAR: [Page; 7] = [Page::Buttons, Page::Inputs, Page::Feedback, Page::Navigation, Page::Layout, Page::Dock, Page::Window];
+}
 
 
-  fn name(self) -> &'static str {
+impl Choice for Page {
+  const ALL: &'static [Page] = &[Page::Buttons, Page::Inputs, Page::Feedback, Page::Navigation, Page::Layout, Page::Dock, Page::Charts, Page::Simulation, Page::Window];
+
+
+  fn label(self) -> &'static str {
     match self {
       Page::Buttons => "Buttons",
       Page::Inputs => "Inputs",
@@ -107,8 +93,8 @@ impl Page {
   }
 
 
-  fn icon(self) -> &'static str {
-    match self {
+  fn icon(self) -> Option<&'static str> {
+    Some(match self {
       Page::Buttons => icons::CURSOR_CLICK,
       Page::Inputs => icons::TEXTBOX,
       Page::Feedback => icons::BELL,
@@ -118,7 +104,7 @@ impl Page {
       Page::Charts => icons::CHART_LINE,
       Page::Simulation => icons::CUBE,
       Page::Window => icons::APP_WINDOW,
-    }
+    })
   }
 }
 
@@ -129,6 +115,20 @@ enum Shape {
   Square,
   Circle,
   Hexagon,
+}
+
+
+impl Choice for Shape {
+  const ALL: &'static [Shape] = &[Shape::Square, Shape::Circle, Shape::Hexagon];
+
+
+  fn label(self) -> &'static str {
+    match self {
+      Shape::Square => "Square",
+      Shape::Circle => "Circle",
+      Shape::Hexagon => "Hexagon",
+    }
+  }
 }
 
 
@@ -145,6 +145,19 @@ impl ThemeChoice {
     match self {
       ThemeChoice::Warm => Theme::warm(),
       ThemeChoice::Classic => Theme::classic(),
+    }
+  }
+}
+
+
+impl Choice for ThemeChoice {
+  const ALL: &'static [ThemeChoice] = &[ThemeChoice::Warm, ThemeChoice::Classic];
+
+
+  fn label(self) -> &'static str {
+    match self {
+      ThemeChoice::Warm => "Warm",
+      ThemeChoice::Classic => "Classic",
     }
   }
 }
@@ -196,13 +209,10 @@ impl DockPanel {
 
 /// State of every demo widget.
 struct Gallery {
-  /// Sidebar logo; `None` shows the placeholder.
-  logo: Option<egui::TextureHandle>,
   page: Page,
   theme: ThemeChoice,
   sidebar_collapsed: bool,
   free_grid: bool,
-  window_state: WindowState,
   // Buttons
   bold: bool,
   live: bool,
@@ -227,7 +237,6 @@ struct Gallery {
   // Layout & data
   attachments: Vec<(String, u64)>,
   // 3D & simulation
-  camera: OrbitCamera,
   playback: Playback,
   colormap: Colormap,
   show_surface: bool,
@@ -235,7 +244,7 @@ struct Gallery {
   show_particles: bool,
   arrow_scale: f64,
   // Charts
-  signal: Vec<[f64; 2]>,
+  signal: Samples,
   // Dock layout
   dock: DockLayout<DockPanel>,
   docking: bool,
@@ -246,17 +255,15 @@ struct Gallery {
 
 
 impl Gallery {
-  fn new(ctx: &egui::Context) -> Self {
+  fn new() -> Self {
     let mut playback = Playback::new(SIMULATION_DURATION);
     playback.playing = true;
 
     Gallery {
-      logo: logo_texture(ctx),
       page: Page::Buttons,
       theme: ThemeChoice::Warm,
       sidebar_collapsed: false,
       free_grid: false,
-      window_state: WindowState::new(egui::Vec2::from(WINDOW_SIZE_MIN)),
       bold: true,
       live: false,
       clicks: 0,
@@ -275,7 +282,6 @@ impl Gallery {
       tab: Shape::Square,
       segment: Shape::Circle,
       attachments: vec![("cage_design.toml".into(), 412), ("field_map.csv".into(), 2_400_000), ("paper.pdf".into(), 490_400), ("render.png".into(), 81_000)],
-      camera: OrbitCamera::new(2.3, 0.5),
       playback,
       colormap: Colormap::Viridis,
       show_surface: true,
@@ -361,13 +367,9 @@ impl Gallery {
 
       grid.cell(|ui| {
         Card::new().title("Number input & form").note("Stored in metres, shown in millimetres").show(ui, |ui| {
-          Form::new("numbers").show(ui, |ui| {
-            ui.label("Side");
-            ui.add(NumberInput::new(&mut self.length).scale(1e3).unit("mm").range(100.0..=5000.0).step(10.0).decimals(0));
-            ui.end_row();
-            ui.label("Voltage");
-            ui.add(NumberInput::new(&mut self.voltage).unit("V").range(0.0..=60.0).decimals(1));
-            ui.end_row();
+          Form::new("numbers").rows(ui, |form| {
+            form.row("Side", NumberInput::new(&mut self.length).scale(1e3).unit("mm").range(100.0..=5000.0).step(10.0).decimals(0));
+            form.row("Voltage", NumberInput::new(&mut self.voltage).unit("V").range(0.0..=60.0).decimals(1));
           });
           ui.weak(format!("Stored value: {:.4} m", self.length));
         });
@@ -385,7 +387,7 @@ impl Gallery {
         Card::new().title("Select & combobox").note("Fixed options / searchable options").show(ui, |ui| {
           ui.horizontal(|ui| {
             ui.label("Shape");
-            ui.add(Select::new("shape", &mut self.shape, &[(Shape::Square, "Square"), (Shape::Circle, "Circle"), (Shape::Hexagon, "Hexagon")]).width(120.0));
+            ui.add(Select::of("shape", &mut self.shape).width(120.0));
           });
           ui.horizontal(|ui| {
             ui.label("Material");
@@ -433,9 +435,9 @@ impl Gallery {
       grid.cell(|ui| {
         Card::new().title("Progress & spinner").show(ui, |ui| {
           ui.add(Slider::new(&mut self.progress, 0.0..=1.0).label("Set the progress").decimals(2));
-          ui.add(Progress::new(self.progress as f32).label("Uniform region search"));
+          ui.add(Progress::new(self.progress).label("Uniform region search"));
           ui.add_space(6.0);
-          ui.add(Progress::new(self.progress as f32).tone(Tone::Success).height(4.0));
+          ui.add(Progress::new(self.progress).tone(Tone::Success).height(4.0));
           ui.add_space(6.0);
           ui.add(Progress::indeterminate().label("Waiting for the power supply"));
           ui.add_space(6.0);
@@ -454,16 +456,14 @@ impl Gallery {
 
 
   fn navigation(&mut self, ui: &mut egui::Ui) {
-    let shapes = [(Shape::Square, "Square"), (Shape::Circle, "Circle"), (Shape::Hexagon, "Hexagon")];
-
     GridLayout::new("navigation").columns(2).min_column_width(360.0).show(ui, |grid| {
       grid.cell(|ui| {
         Card::new().title("Tabs & segmented").show(ui, |ui| {
-          ui.add(Tabs::new(&mut self.tab, &shapes));
+          ui.add(Tabs::of(&mut self.tab));
           ui.add_space(6.0);
           ui.label(format!("Tab: {:?}", self.tab));
           ui.add_space(10.0);
-          ui.add(Segmented::new(&mut self.segment, &shapes));
+          ui.add(Segmented::of(&mut self.segment));
           ui.label(format!("Segment: {:?}", self.segment));
         });
       });
@@ -654,16 +654,10 @@ impl Gallery {
     let (length, voltage, materials, material) = (&mut self.length, &mut self.voltage, &self.materials, &mut self.material);
     Dock::new("gallery_dock", &mut self.dock).docking(self.docking).show(ui, |panel| panel.title().to_owned(), |ui, panel| match panel {
       DockPanel::Parameters => {
-        Form::new("dock_parameters").show(ui, |ui| {
-          ui.label("Side");
-          ui.add(NumberInput::new(length).scale(1e3).unit("mm").range(100.0..=5000.0).step(10.0).decimals(0));
-          ui.end_row();
-          ui.label("Voltage");
-          ui.add(NumberInput::new(voltage).unit("V").range(0.0..=60.0).decimals(1));
-          ui.end_row();
-          ui.label("Material");
-          ui.add(Combobox::new("dock_material", material, materials).width(140.0));
-          ui.end_row();
+        Form::new("dock_parameters").rows(ui, |form| {
+          form.row("Side", NumberInput::new(length).scale(1e3).unit("mm").range(100.0..=5000.0).step(10.0).decimals(0));
+          form.row("Voltage", NumberInput::new(voltage).unit("V").range(0.0..=60.0).decimals(1));
+          form.row("Material", Combobox::new("dock_material", material, materials).width(140.0));
         });
       }
       DockPanel::Field => {
@@ -712,7 +706,7 @@ impl Gallery {
       });
     });
 
-    // Borrowed (no copy per frame) and drawn from the lowest and highest sample of each pixel column; zoom in to see every sample.
+    // `Samples` keeps the lowest and highest value of every block of points, so the cost does not depend on how many there are; zoom in to see every sample.
     Card::new().title("Live signal").note("100 000 samples").fill_height(false).show(ui, |ui| {
       Chart2D::new("signal_chart").x_label("t [s]").y_label("V").height(220.0).line("Signal", &self.signal).show(ui);
     });
@@ -732,14 +726,9 @@ impl Gallery {
       });
 
       Accordion::new("Display").icon(icons::SLIDERS_HORIZONTAL).default_open(true).show(ui, |ui| {
-        Form::new("simulation_form").show(ui, |ui| {
-          ui.label("Colour map");
-          let options: Vec<(Colormap, &str)> = Colormap::ALL.iter().map(|map| (*map, map.name())).collect();
-          ui.add(Select::new("colormap", &mut self.colormap, &options).width(110.0));
-          ui.end_row();
-          ui.label("Arrow length");
-          ui.add(NumberInput::new(&mut self.arrow_scale).range(0.02..=0.5).step(0.02).decimals(2));
-          ui.end_row();
+        Form::new("simulation_form").rows(ui, |form| {
+          form.row("Colour map", Select::of("colormap", &mut self.colormap).width(110.0));
+          form.row("Arrow length", NumberInput::new(&mut self.arrow_scale).range(0.02..=0.5).step(0.02).decimals(2));
         });
       });
 
@@ -757,10 +746,13 @@ impl Gallery {
     let (show_surface, show_field, show_particles, arrow_scale) = (self.show_surface, self.show_field, self.show_particles, self.arrow_scale);
 
     Card::output("Scene").note(format!("t = {time:.2} s")).show(&mut right, |ui| {
-      Scene3D::new(&mut self.camera).extent(1.3).show(ui, |scene| {
+      Scene3D::remembered("scene", OrbitCamera::new(2.3, 0.5)).extent(1.3).show(ui, |scene| {
         let colors = scene.palette;
-        scene.auto_grid(-0.9, 1.2, 20.0, colors.scene_grid);
-        scene.axes(1.0);
+        // Never changes: made once and kept on the GPU, while the rest is made again in every frame.
+        scene.layer("floor", (), |scene| {
+          scene.auto_grid(-0.9, 1.2, 20.0, colors.scene_grid);
+          scene.axes(1.0);
+        });
 
         if show_surface {
           // Radial wave travelling outwards.
@@ -780,11 +772,9 @@ impl Gallery {
               for k in [-1, 0, 1] {
                 let point = [i as f64 * 0.25, j as f64 * 0.25, (k as f64 * 0.25) + 0.2];
                 let vector = dipole_field(point, axis);
-                let length = (vector[0].powf(2.0) + vector[1].powf(2.0) + vector[2].powf(2.0)).sqrt();
                 // Arrows show the direction; colour shows the (log-scaled) strength.
-                let direction = [vector[0] / length, vector[1] / length, vector[2] / length];
-                let strength = ((length.ln() + 1.0) / 6.0).clamp(0.0, 1.0);
-                field.push((point, [direction[0] * strength.max(0.3), direction[1] * strength.max(0.3), direction[2] * strength.max(0.3)]));
+                let strength = ((norm(vector).ln() + 1.0) / 6.0).clamp(0.0, 1.0);
+                field.push((point, scale(normalize(vector), strength.max(0.3))));
               }
             }
           }
@@ -810,7 +800,7 @@ impl Gallery {
           }
         }
 
-        scene.label([0.0, 0.0, 1.15], format!("{} primitives", scene.len()), colors.text_weak, 11.0);
+        scene.label([0.0, 0.0, 1.15], format!("{} elements", scene.len()), colors.text_weak, 11.0);
       });
     });
   }
@@ -854,7 +844,7 @@ impl Gallery {
     StatusBar::new("status").show(ui, |ui| {
       Sidebar::toggle(ui, &mut self.sidebar_collapsed);
       for page in Page::STATUS_BAR {
-        if ui.add(IconButton::new(page.icon()).selected(self.page == page).tooltip(page.name())).clicked() {
+        if ui.add(IconButton::new(page.icon().unwrap_or_default()).selected(self.page == page).tooltip(page.label())).clicked() {
           self.page = page;
         }
       }
@@ -863,16 +853,13 @@ impl Gallery {
         DropdownMenu::icon(icons::GEAR_SIX).tooltip("Settings").align(RectAlign::TOP_END).keep_open().show(ui, |ui| {
           ui.strong("Settings");
           ui.separator();
-          Form::new("settings").show(ui, |ui| {
-            ui.label("Mode");
-            ui.add(ThemeSwitch::new());
-            ui.end_row();
-            ui.label("Colours");
-            if ui.add(Segmented::new(&mut self.theme, &[(ThemeChoice::Warm, "Warm"), (ThemeChoice::Classic, "Classic")])).changed() {
-              self.theme.theme().install(ui.ctx());
-            }
-            ui.end_row();
+          let colours = Form::new("settings").rows(ui, |form| {
+            form.row("Mode", ThemeSwitch::new());
+            form.row("Colours", Segmented::of(&mut self.theme))
           });
+          if colours.changed() {
+            self.theme.theme().install(ui.ctx());
+          }
         });
       });
     });
@@ -892,44 +879,25 @@ impl eframe::App for Gallery {
     self.handle_file_dialogs();
     self.status_bar(ui);
 
-    let logo = match &self.logo {
-      Some(texture) => Logo::Image(egui::ImageSource::Texture(egui::load::SizedTexture::from_handle(texture))),
-      None => Logo::placeholder("A"),
-    };
-    Sidebar::new("pages").logo(logo).collapsed(self.sidebar_collapsed).show(ui, |ui| {
-      for page in Page::SIDEBAR {
-        if ui.add(SidebarItem::new(page.icon(), page.name()).selected(self.page == page)).clicked() {
-          self.page = page;
-        }
-      }
-    });
-
-    let margin = Margin { left: 16, right: 16, top: Decorations::TOP_INSET as i8, bottom: 12 };
-    egui::CentralPanel::default()
-      .frame(egui::Frame::new().fill(palette(ui).background).inner_margin(margin))
-      .show(ui, |ui| {
-        // Pages that fill the window instead of scrolling.
-        match self.page {
-          Page::Simulation => return self.simulation(ui),
-          Page::Dock => return self.dock(ui),
-          _ => {}
-        }
-
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-          match self.page {
-            Page::Buttons => self.buttons(ui),
-            Page::Inputs => self.inputs(ui),
-            Page::Feedback => self.feedback(ui),
-            Page::Navigation => self.navigation(ui),
-            Page::Layout => self.layout(ui),
-            Page::Charts => self.charts(ui),
-            Page::Window => self.window(ui),
-            Page::Simulation | Page::Dock => {}
-          }
-        });
-      });
+    Sidebar::new("pages").logo(Logo::png(LOGO_PNG)).collapsed(self.sidebar_collapsed).show(ui, |ui| Sidebar::pages(ui, &mut self.page, &Page::SIDEBAR));
 
     // Clicking the title opens a small info menu that closes by itself.
-    Decorations::new(APP_NAME).subtitle(self.page.name()).title_menu(Self::title_menu).show(ui, frame, &mut self.window_state);
+    Decorations::new(APP_NAME).subtitle(self.page.label()).title_menu(Self::title_menu).show_around(ui, frame, |ui| match self.page {
+      // Pages that fill the window instead of scrolling.
+      Page::Simulation => self.simulation(ui),
+      Page::Dock => self.dock(ui),
+      page => {
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match page {
+          Page::Buttons => self.buttons(ui),
+          Page::Inputs => self.inputs(ui),
+          Page::Feedback => self.feedback(ui),
+          Page::Navigation => self.navigation(ui),
+          Page::Layout => self.layout(ui),
+          Page::Charts => self.charts(ui),
+          Page::Window => self.window(ui),
+          Page::Simulation | Page::Dock => {}
+        });
+      }
+    });
   }
 }

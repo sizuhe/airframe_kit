@@ -9,7 +9,7 @@
 
 
 use eframe::egui;
-use egui::{InnerResponse, Pos2, Rect, RichText, Stroke, Ui, Vec2};
+use egui::{InnerResponse, Pos2, Rect, Response, RichText, Stroke, Ui, Vec2, Widget, WidgetText};
 
 use crate::icons::{CHECK_CIRCLE, WARNING};
 use crate::theme::{Theme, Tone, palette, tint};
@@ -448,5 +448,37 @@ impl Form {
     }
 
     egui::Grid::new(self.id).num_columns(2).min_col_width(self.label_width).spacing([12.0, 6.0]).show(ui, add_rows).inner
+  }
+
+
+  /// Like [`Form::show`], but each [`FormRows::row`] is a whole row, so there is no `ui.end_row()` to forget.
+  pub fn rows<R>(self, ui: &mut Ui, add_rows: impl FnOnce(&mut FormRows) -> R) -> R {
+    self.show(ui, |ui| add_rows(&mut FormRows { ui }))
+  }
+}
+
+
+/// Rows of a [`Form`] being filled.
+pub struct FormRows<'a> {
+  ui: &'a mut Ui,
+}
+
+
+impl FormRows<'_> {
+  /// Adds a row: `label`, then `widget`, whose response it returns.
+  pub fn row(&mut self, label: impl Into<WidgetText>, widget: impl Widget) -> Response {
+    self.ui.label(label);
+    let response = self.ui.add(widget);
+    self.ui.end_row();
+    response
+  }
+
+
+  /// Adds a row whose value is whatever `add_value` adds, e.g. several widgets side by side.
+  pub fn row_with<R>(&mut self, label: impl Into<WidgetText>, add_value: impl FnOnce(&mut Ui) -> R) -> R {
+    self.ui.label(label);
+    let result = self.ui.horizontal(add_value).inner;
+    self.ui.end_row();
+    result
   }
 }

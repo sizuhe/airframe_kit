@@ -16,7 +16,7 @@ egui is a fast, simple library for drawing app interfaces from Rust code. It giv
 ## Features
 - **Components:** buttons, toggles, switches, text and number inputs, sliders, selects, searchable comboboxes, tabs, segmented controls, accordions, dropdown menus, a collapsible sidebar, alerts, status markers, progress bars, spinners, data tables and file attachments.
 - **Layout:** cards, split views, responsive grids (cells in aligned rows, or a free grid where each cell starts right under the one above), forms and freely dockable panels (drag to split, stack as tabs or float, or lock the layout).
-- **2D charts:** lines, scatter points and bars, with a legend, values on hover, mean and standard-deviation overlays, PDF export of the current view, and smooth drawing of series with 100 000 points.
+- **2D charts:** lines, scatter points and bars, with a legend, values on hover, mean and standard-deviation overlays, PDF export of the current view, and smooth drawing of series with millions of points.
 - **3D views:** interactive scenes drawn on the GPU: surfaces, vector fields, points, arrows and labels, colour maps with their legend, playback controls for animations, information on hover and PDF export.
 
 ![The 3D simulation page in the Warm dark theme, with the hover box over the surface](docs/images/simulation-dark.png)
@@ -41,7 +41,7 @@ The gallery shows every component, one page per group, and is the quickest way t
 ```sh
 git clone https://github.com/sizuhe/airframe_kit.git
 cd airframe_kit
-cargo run --release --example gallery
+cargo run --example gallery
 ```
 
 
@@ -59,28 +59,21 @@ eframe = { version = "0.38", default-features = false, features = ["default_font
 A minimal app with Airframe's window and a card:
 
 ```rust
-use airframe_kit::{Card, Decorations, Theme, WindowState, native_options};
+use airframe_kit::{AppWindow, Card, Decorations};
 use eframe::egui;
 
-struct App {
-  window: WindowState,
-}
+struct App;
 
 impl eframe::App for App {
   fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-    egui::CentralPanel::default().show(ui, |ui| {
-      ui.add_space(Decorations::TOP_INSET);
+    Decorations::new("My app").show_around(ui, frame, |ui| {
       Card::new().title("Hello").show(ui, |ui| ui.label("Airframe"));
     });
-    Decorations::new("My app").show(ui, frame, &mut self.window);
   }
 }
 
 fn main() -> eframe::Result {
-  eframe::run_native("My app", native_options("My app", [900.0, 600.0], [500.0, 400.0]), Box::new(|creation| {
-    Theme::default().install(&creation.egui_ctx);
-    Ok(Box::new(App { window: WindowState::new(egui::vec2(500.0, 400.0)) }))
-  }))
+  AppWindow::new("My app").size([900.0, 600.0]).run(|_creation| App)
 }
 ```
 

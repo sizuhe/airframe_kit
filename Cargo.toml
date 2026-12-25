@@ -1,6 +1,6 @@
 [package]
 name = "airframe_kit"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 rust-version = "1.95"
 description = "Component kit for egui / eframe apps: themed widgets, cards, bars, window decorations, 2D charts and interactive 3D scenes for simulations"
@@ -27,7 +27,7 @@ pollster = "1.0.3"
 # Compression of the picture in exported PDFs (files::pdf_from_image); eframe already depends on it.
 flate2 = "1.1.11"
 # Vertex data as bytes for the GPU scene renderer (already used by egui).
-bytemuck = "1.25.2"
+bytemuck = { version = "1.25.2", features = ["derive"] }
 
 
 

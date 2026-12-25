@@ -12,7 +12,7 @@
 pub mod snap_layout;
 
 use eframe::egui;
-use egui::{Color32, CornerRadius, CursorIcon, FontId, Id, Pos2, Rect, ResizeDirection, Sense, Shadow, Stroke, StrokeKind, Vec2, ViewportCommand};
+use egui::{Color32, CornerRadius, CursorIcon, FontId, Id, Margin, Pos2, Rect, ResizeDirection, Sense, Shadow, Stroke, StrokeKind, Vec2, ViewportCommand};
 
 use crate::icons;
 use crate::theme::{HOVER_DARKEN, Theme, darken, palette, tint};
@@ -60,6 +60,9 @@ const TITLE_MENU_FADE: f64 = 0.4;
 /// Gap between the title and its menu \[px\].
 const TITLE_MENU_GAP: f32 = 6.0;
 
+/// Space around the page in [`Decorations::show_around`]; at the top it includes the title and the window controls \[px\].
+const PAGE_MARGIN: Margin = Margin { left: 16, right: 16, top: Decorations::TOP_INSET as i8, bottom: 12 };
+
 /// Depth buffer precision requested for the window \[bits\]; the GPU scene renderer needs one.
 const DEPTH_BUFFER_BITS: u8 = 24;
 
@@ -83,6 +86,8 @@ pub fn native_options(title: &str, size: [f32; 2], min_size: [f32; 2]) -> eframe
       .with_min_inner_size(min_size)
       .with_decorations(false),
     depth_buffer: DEPTH_BUFFER_BITS,
+    // Scene3D draws with OpenGL. Without this, eframe picks wgpu as soon as any crate of the app turns that feature on.
+    renderer: eframe::Renderer::Glow,
     ..Default::default()
   }
 }
@@ -329,13 +334,13 @@ struct WindowAnimation {
 
 
 /// Window state the frame needs between frames: the running animation and the size to restore after maximising.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct WindowState {
   animation: Option<WindowAnimation>,
   /// Window rectangle before it was maximised \[px\].
   normal_rect: Option<Rect>,
-  /// Minimum window size, lifted while the window shrinks before minimising \[px\].
-  min_size: Vec2,
+  /// Minimum window size, lifted while the window shrinks before minimising \[px\]. Not known: it is minimised without that animation, because the limit could not be put back.
+  min_size: Option<Vec2>,
 }
 
 
@@ -344,7 +349,7 @@ impl WindowState {
     WindowState {
       animation: None,
       normal_rect: None,
-      min_size,
+      min_size: Some(min_size),
     }
   }
 
@@ -398,7 +403,7 @@ impl WindowState {
         // Back to the old size first: the system remembers the size a window had when it was minimised.
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(restore.min));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(restore.size()));
-        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(self.min_size));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(self.min_size.unwrap_or_default()));
         ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
       }
     }
@@ -447,7 +452,7 @@ impl WindowState {
       ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
       return;
     };
-    if maximized {
+    if maximized || self.min_size.is_none() {
       ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
       return;
     }
@@ -539,6 +544,20 @@ impl<'a> Decorations<'a> {
   pub fn bar(mut self, bar: bool) -> Self {
     self.bar = bar;
     self
+  }
+
+
+  /// Draws the page of the app and the decorations over it: `add_contents` fills the space that the bars and the sidebar (added before) leave, with the background colour, margins and room for the title. The state of the window is kept by egui, so the app has none to hold; the smallest window size comes from [`AppWindow`](crate::AppWindow).
+  pub fn show_around<R>(self, ui: &mut egui::Ui, frame: &eframe::Frame, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> (R, DecorationsResponse) {
+    let page = egui::Frame::new().fill(palette(ui).background).inner_margin(PAGE_MARGIN);
+    let contents = egui::CentralPanel::default().frame(page).show(ui, add_contents).inner;
+
+    let id = Id::unique("airframe_window_state");
+    let mut state: WindowState = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    state.min_size = ui.data(|data| data.get_temp(crate::app_window::min_size_id()));
+    let response = self.show(ui, frame, &mut state);
+    ui.data_mut(|data| data.insert_temp(id, state));
+    (contents, response)
   }
 
 

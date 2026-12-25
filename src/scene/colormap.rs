@@ -7,6 +7,7 @@
 use eframe::egui;
 use egui::{Color32, Rect, Response, Sense, Stroke, Ui, Vec2, Widget};
 
+use crate::choice::Choice;
 use crate::theme::palette;
 
 
@@ -80,6 +81,16 @@ impl Colormap {
     }
 
     self.sample((value - min) / span)
+  }
+}
+
+
+impl Choice for Colormap {
+  const ALL: &'static [Colormap] = &Colormap::ALL;
+
+
+  fn label(self) -> &'static str {
+    self.name()
   }
 }
 

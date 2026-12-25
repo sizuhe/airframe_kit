@@ -8,11 +8,14 @@
 
 
 
+use std::borrow::Cow;
 use std::ops::RangeInclusive;
 
 use eframe::egui;
+use egui::emath::Numeric;
 use egui::{Align, Color32, Response, RichText, Sense, TextStyle, Ui, Vec2, Widget};
 
+use crate::choice::{self, Choice};
 use crate::icons::{self, CARET_DOWN, MAGNIFYING_GLASS, MINUS, PLUS};
 use crate::theme::{Theme, palette};
 
@@ -195,10 +198,10 @@ impl Widget for TextInput<'_> {
 }
 
 
-/// Number field with − / + steppers. The value can be stored in one unit and shown in another with [`NumberInput::scale`].
+/// Number field with − / + steppers, for any number type. The value can be stored in one unit and shown in another with [`NumberInput::scale`].
 #[must_use = "add it with `ui.add(number_input)`"]
-pub struct NumberInput<'a> {
-  value: &'a mut f64,
+pub struct NumberInput<'a, Number = f64> {
+  value: &'a mut Number,
   scale: f64,
   range: RangeInclusive<f64>,
   step: f64,
@@ -208,8 +211,8 @@ pub struct NumberInput<'a> {
 }
 
 
-impl<'a> NumberInput<'a> {
-  pub fn new(value: &'a mut f64) -> Self {
+impl<'a, Number: Numeric> NumberInput<'a, Number> {
+  pub fn new(value: &'a mut Number) -> Self {
     NumberInput {
       value,
       scale: 1.0,
@@ -264,7 +267,7 @@ impl<'a> NumberInput<'a> {
 }
 
 
-impl Widget for NumberInput<'_> {
+impl<Number: Numeric> Widget for NumberInput<'_, Number> {
   fn ui(self, ui: &mut Ui) -> Response {
     let NumberInput { value, scale, range, step, decimals, unit, steppers } = self;
     let (min, max) = (*range.start(), *range.end());
@@ -290,15 +293,17 @@ impl Widget for NumberInput<'_> {
 
       let mut drag = egui::DragValue::from_get_set(|new| {
           if let Some(new) = new {
-            *value = new / scale;
+            *value = Number::from_f64(new / scale);
           }
-          *value * scale
+          value.to_f64() * scale
         })
         .range(range.clone())
         .speed(step / 10.0)
         .suffix(suffix);
       if let Some(decimals) = decimals {
         drag = drag.fixed_decimals(decimals);
+      } else if Number::INTEGRAL && scale == 1.0 {
+        drag = drag.max_decimals(0);
       }
       let drag_response = ui.add(drag);
       response = Some(match response {
@@ -316,7 +321,7 @@ impl Widget for NumberInput<'_> {
 
       let mut response = response.expect("the drag value is always added");
       if change != 0.0 {
-        *value = (((*value * scale) + change).clamp(min, max)) / scale;
+        *value = Number::from_f64(((value.to_f64() * scale) + change).clamp(min, max) / scale);
         response.mark_changed();
       }
 
@@ -327,19 +332,19 @@ impl Widget for NumberInput<'_> {
 }
 
 
-/// Slider with an optional label above it and a unit after the value.
+/// Slider with an optional label above it and a unit after the value, for any number type.
 #[must_use = "add it with `ui.add(slider)`"]
-pub struct Slider<'a> {
-  value: &'a mut f64,
-  range: RangeInclusive<f64>,
+pub struct Slider<'a, Number = f64> {
+  value: &'a mut Number,
+  range: RangeInclusive<Number>,
   label: Option<String>,
   unit: String,
   decimals: Option<usize>,
 }
 
 
-impl<'a> Slider<'a> {
-  pub fn new(value: &'a mut f64, range: RangeInclusive<f64>) -> Self {
+impl<'a, Number: Numeric> Slider<'a, Number> {
+  pub fn new(value: &'a mut Number, range: RangeInclusive<Number>) -> Self {
     Slider {
       value,
       range,
@@ -369,7 +374,7 @@ impl<'a> Slider<'a> {
 }
 
 
-impl Widget for Slider<'_> {
+impl<Number: Numeric> Widget for Slider<'_, Number> {
   fn ui(self, ui: &mut Ui) -> Response {
     ui.vertical(|ui| {
       if let Some(label) = self.label {
@@ -438,7 +443,7 @@ impl Widget for Checkbox<'_> {
 pub struct Select<'a, T: PartialEq + Clone> {
   id_salt: egui::IdSalt,
   value: &'a mut T,
-  options: &'a [(T, &'a str)],
+  options: Cow<'a, [(T, &'a str)]>,
   width: Option<f32>,
 }
 
@@ -449,7 +454,21 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
     Select {
       id_salt: egui::IdSalt::new(id_salt),
       value,
-      options,
+      options: options.into(),
+      width: None,
+    }
+  }
+
+
+  /// Every value of a [`Choice`].
+  pub fn of(id_salt: impl egui::AsIdSalt, value: &'a mut T) -> Self
+  where
+    T: Choice,
+  {
+    Select {
+      id_salt: egui::IdSalt::new(id_salt),
+      value,
+      options: choice::options(),
       width: None,
     }
   }
@@ -471,7 +490,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
     let mut changed = false;
     egui::Popup::menu(&response).width(response.rect.width()).show(|ui| {
       ui.spacing_mut().item_spacing.y = LIST_ROW_GAP;
-      for (option, label) in self.options {
+      for (option, label) in self.options.iter() {
         if list_row(ui, label, option == self.value).clicked() {
           *self.value = option.clone();
           changed = true;
