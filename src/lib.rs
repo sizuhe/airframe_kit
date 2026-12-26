@@ -20,7 +20,7 @@
 //! | [`choice`] | [`Choice`]: enums to pick from in tabs, segmented controls, selects and the sidebar |
 //! | [`feedback`] | [`Alert`], [`Marker`], [`Progress`], [`Spinner`], [`RichTooltip`] |
 //! | [`navigation`] | [`Tabs`], [`Segmented`], [`Accordion`], [`DropdownMenu`], [`MenuItem`], [`Sidebar`] (with a [`Logo`]), [`SidebarItem`] |
-//! | [`layout`] | [`Card`], [`SplitView`], [`GridLayout`], [`Form`], headings |
+//! | [`layout`] | [`Card`], [`SplitView`], [`GridLayout`], [`Form`], [`fill_width`], headings |
 //! | [`dock`] | [`Dock`]: freeform panels (drag to split, stack as tabs or float), or a locked layout |
 //! | [`data`] | [`DataTable`], [`Attachment`] |
 //! | [`bars`] | [`TopBar`], [`StatusBar`], [`Toolbar`] |
@@ -73,7 +73,7 @@ pub use dock::{Dock, DockLayout, NodeIndex};
 pub use feedback::{Alert, Marker, Progress, RichTooltip, Spinner};
 pub use files::{FileDialogs, FileRequest};
 pub use inputs::{Checkbox, Combobox, NumberInput, Select, Slider, TextInput};
-pub use layout::{Card, Form, GridLayout, SplitView};
+pub use layout::{Card, Form, GridLayout, SplitView, fill_width};
 pub use navigation::{Accordion, DropdownMenu, MenuItem, Logo, Segmented, Sidebar, SidebarItem, Tabs};
 pub use perf::FrameStats;
 pub use samples::Samples;

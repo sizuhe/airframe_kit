@@ -17,6 +17,7 @@ use egui::{Align, Color32, Response, RichText, Sense, TextStyle, Ui, Vec2, Widge
 
 use crate::choice::{self, Choice};
 use crate::icons::{self, CARET_DOWN, MAGNIFYING_GLASS, MINUS, PLUS};
+use crate::layout::{fills_width, own_width};
 use crate::theme::{Theme, palette};
 
 
@@ -31,6 +32,9 @@ pub(crate) const LIST_ROW_GAP: f32 = 2.0;
 
 /// Height of the button that opens a [`Select`] or [`Combobox`] \[px\].
 const PICKER_HEIGHT: f32 = 24.0;
+
+/// Change in the width of a slider's value that is worth laying it out again \[px\].
+const SLIDER_VALUE_TOLERANCE: f32 = 0.5;
 
 
 
@@ -61,15 +65,20 @@ pub(crate) fn list_row(ui: &mut Ui, text: &str, selected: bool) -> Response {
 }
 
 
-/// Button that opens a [`Select`] or [`Combobox`]: the current value on the left, a caret on the right, both centred vertically. At least `width` wide.
-fn picker_button(ui: &mut Ui, text: &str, width: f32) -> Response {
+/// Button that opens a [`Select`] or [`Combobox`]: the current value on the left, a caret on the right, both centred vertically. At least `width` wide; without one, the whole width where it should fill it and `default_width` elsewhere.
+fn picker_button(ui: &mut Ui, text: &str, width: Option<f32>, full_width: bool, default_width: f32) -> Response {
   let colors = palette(ui);
   let theme = Theme::get(ui.ctx());
   let font = TextStyle::Button.resolve(ui.style());
   let (_, text_width) = icons::label_layout(ui.painter(), None, text, &font, colors.text_strong);
   let caret_size = theme.icon_size * 0.85;
+  let width = match width {
+    Some(width) => width,
+    None if fills_width(ui, full_width) => ui.available_width(),
+    None => default_width,
+  };
   let width = width.max(text_width + caret_size + (3.0 * LIST_ROW_PADDING));
-  let (rect, response) = ui.allocate_exact_size(Vec2::new(width, PICKER_HEIGHT), Sense::click());
+  let (rect, response) = own_width(ui, |ui| ui.allocate_exact_size(Vec2::new(width, PICKER_HEIGHT), Sense::click()));
 
   let fill = if response.is_pointer_button_down_on() {
     colors.control_active
@@ -208,6 +217,7 @@ pub struct NumberInput<'a, Number = f64> {
   decimals: Option<usize>,
   unit: String,
   steppers: bool,
+  full_width: bool,
 }
 
 
@@ -221,6 +231,7 @@ impl<'a, Number: Numeric> NumberInput<'a, Number> {
       decimals: None,
       unit: String::new(),
       steppers: true,
+      full_width: false,
     }
   }
 
@@ -264,18 +275,27 @@ impl<'a, Number: Numeric> NumberInput<'a, Number> {
     self.steppers = false;
     self
   }
+
+
+  /// Takes the whole available width; the steppers stay at its ends.
+  pub fn full_width(mut self) -> Self {
+    self.full_width = true;
+    self
+  }
 }
 
 
 impl<Number: Numeric> Widget for NumberInput<'_, Number> {
   fn ui(self, ui: &mut Ui) -> Response {
-    let NumberInput { value, scale, range, step, decimals, unit, steppers } = self;
+    let NumberInput { value, scale, range, step, decimals, unit, steppers, full_width } = self;
     let (min, max) = (*range.start(), *range.end());
     let suffix = if unit.is_empty() {
       String::new()
     } else {
       format!(" {unit}")
     };
+
+    let fill = fills_width(ui, full_width);
 
     ui.horizontal(|ui| {
       ui.spacing_mut().item_spacing.x = 2.0;
@@ -304,6 +324,12 @@ impl<Number: Numeric> Widget for NumberInput<'_, Number> {
         drag = drag.fixed_decimals(decimals);
       } else if Number::INTEGRAL && scale == 1.0 {
         drag = drag.max_decimals(0);
+      }
+      if fill {
+        // The rest of the row, without the other stepper, which is as wide as the first one.
+        let gap = ui.spacing().item_spacing.x;
+        let stepper_width = response.as_ref().map_or(0.0, |stepper| stepper.rect.width() + gap);
+        drag = drag.min_size(Vec2::new((ui.available_width() - stepper_width).max(0.0), ui.spacing().interact_size.y));
       }
       let drag_response = ui.add(drag);
       response = Some(match response {
@@ -340,6 +366,7 @@ pub struct Slider<'a, Number = f64> {
   label: Option<String>,
   unit: String,
   decimals: Option<usize>,
+  full_width: bool,
 }
 
 
@@ -351,6 +378,7 @@ impl<'a, Number: Numeric> Slider<'a, Number> {
       label: None,
       unit: String::new(),
       decimals: None,
+      full_width: false,
     }
   }
 
@@ -371,11 +399,20 @@ impl<'a, Number: Numeric> Slider<'a, Number> {
     self.decimals = Some(decimals);
     self
   }
+
+
+  /// Takes the whole available width, the value included.
+  pub fn full_width(mut self) -> Self {
+    self.full_width = true;
+    self
+  }
 }
 
 
 impl<Number: Numeric> Widget for Slider<'_, Number> {
   fn ui(self, ui: &mut Ui) -> Response {
+    let fill = fills_width(ui, self.full_width);
+
     ui.vertical(|ui| {
       if let Some(label) = self.label {
         ui.label(label);
@@ -387,7 +424,22 @@ impl<Number: Numeric> Widget for Slider<'_, Number> {
       if let Some(decimals) = self.decimals {
         slider = slider.fixed_decimals(decimals);
       }
-      ui.add(slider)
+      if !fill {
+        return ui.add(slider);
+      }
+
+      // egui sets the width of the track, not of the whole slider. The value next to it takes what it needs, which is known once it was drawn: from the last frame, or by laying out this one again.
+      let id = ui.next_auto_id().with("value_width");
+      let last_width = ui.data(|data| data.get_temp(id)).unwrap_or(ui.spacing().interact_size.x);
+      let track_width = (ui.available_width() - last_width).max(ui.spacing().slider_width);
+      ui.spacing_mut().slider_width = track_width;
+      let response = ui.add(slider);
+      let value_width = response.rect.width() - track_width;
+      if (value_width - last_width).abs() > SLIDER_VALUE_TOLERANCE {
+        ui.data_mut(|data| data.insert_temp(id, value_width));
+        ui.ctx().request_discard("width of a slider's value");
+      }
+      response
     })
     .inner
   }
@@ -445,6 +497,7 @@ pub struct Select<'a, T: PartialEq + Clone> {
   value: &'a mut T,
   options: Cow<'a, [(T, &'a str)]>,
   width: Option<f32>,
+  full_width: bool,
 }
 
 
@@ -456,6 +509,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
       value,
       options: options.into(),
       width: None,
+      full_width: false,
     }
   }
 
@@ -470,12 +524,23 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
       value,
       options: choice::options(),
       width: None,
+      full_width: false,
     }
   }
 
 
+  /// Width \[px\], also in a column of [`fill_width`](crate::layout::fill_width).
   pub fn width(mut self, width: f32) -> Self {
     self.width = Some(width);
+    self.full_width = false;
+    self
+  }
+
+
+  /// Takes the whole available width.
+  pub fn full_width(mut self) -> Self {
+    self.full_width = true;
+    self.width = None;
     self
   }
 }
@@ -484,8 +549,8 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
 impl<T: PartialEq + Clone> Widget for Select<'_, T> {
   fn ui(self, ui: &mut Ui) -> Response {
     let selected = self.options.iter().find(|(option, _)| option == self.value).map_or("", |(_, label)| *label);
-    let width = self.width.unwrap_or(ui.spacing().combo_width);
-    let mut response = ui.push_id(self.id_salt, |ui| picker_button(ui, selected, width)).inner;
+    let default_width = ui.spacing().combo_width;
+    let mut response = ui.push_id(self.id_salt, |ui| picker_button(ui, selected, self.width, self.full_width, default_width)).inner;
 
     let mut changed = false;
     egui::Popup::menu(&response).width(response.rect.width()).show(|ui| {
@@ -512,7 +577,8 @@ pub struct Combobox<'a> {
   id_salt: egui::IdSalt,
   selected: &'a mut usize,
   options: &'a [String],
-  width: f32,
+  width: Option<f32>,
+  full_width: bool,
   placeholder: String,
 }
 
@@ -520,6 +586,8 @@ pub struct Combobox<'a> {
 impl<'a> Combobox<'a> {
   /// Most options listed at once; the rest scroll.
   const LIST_HEIGHT: f32 = 220.0;
+  /// Width unless given \[px\].
+  const WIDTH: f32 = 200.0;
 
 
   pub fn new(id_salt: impl egui::AsIdSalt, selected: &'a mut usize, options: &'a [String]) -> Self {
@@ -527,14 +595,25 @@ impl<'a> Combobox<'a> {
       id_salt: egui::IdSalt::new(id_salt),
       selected,
       options,
-      width: 200.0,
+      width: None,
+      full_width: false,
       placeholder: "Search…".into(),
     }
   }
 
 
+  /// Width \[px\], also in a column of [`fill_width`](crate::layout::fill_width).
   pub fn width(mut self, width: f32) -> Self {
-    self.width = width;
+    self.width = Some(width);
+    self.full_width = false;
+    self
+  }
+
+
+  /// Takes the whole available width.
+  pub fn full_width(mut self) -> Self {
+    self.full_width = true;
+    self.width = None;
     self
   }
 
@@ -549,7 +628,7 @@ impl<'a> Combobox<'a> {
 impl Widget for Combobox<'_> {
   fn ui(self, ui: &mut Ui) -> Response {
     let current = self.options.get(*self.selected).map_or("", String::as_str);
-    let mut response = ui.push_id(self.id_salt, |ui| picker_button(ui, current, self.width)).inner;
+    let mut response = ui.push_id(self.id_salt, |ui| picker_button(ui, current, self.width, self.full_width, Self::WIDTH)).inner;
 
     // The filter text lives in egui's memory while the popup is open.
     let filter_id = response.id.with("filter");

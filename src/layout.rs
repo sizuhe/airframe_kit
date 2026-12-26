@@ -1,4 +1,4 @@
-//! Layout: [`Card`] (titled panel; input and output presets), [`SplitView`] (fixed column + rest, collapsible), [`GridLayout`] (responsive columns), [`Form`] (aligned label / value rows) and headings.
+//! Layout: [`Card`] (titled panel; input and output presets), [`SplitView`] (fixed column + rest, collapsible), [`GridLayout`] (responsive columns), [`Form`] (aligned label / value rows), [`fill_width`] (a column whose components take the whole width) and headings.
 //!
 //! ```ignore
 //! let (mut left, mut right) = SplitView::new("main").show_left(inputs_open).split(ui);
@@ -40,6 +40,48 @@ pub fn group_heading(ui: &mut Ui, text: &str) {
 /// Puts what `add_contents` adds on the right side of the current row (right to left).
 pub fn right_aligned<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
   ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add_contents)
+}
+
+
+
+/// Column in which components go from one margin to the other: buttons, toggles, segmented controls, selects, comboboxes, number inputs, sliders and text menus. It includes those inside accordions, but not those in a row (`ui.horizontal`) or a [`Form`], which keep their size. For a single component use its own `.full_width()`.
+///
+/// ```ignore
+/// fill_width(ui, |ui| {
+///   ui.add(Button::primary("Calculate"));
+///   ui.add(Select::of("shape", &mut shape));
+/// });
+/// ```
+pub fn fill_width<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+  ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), add_contents)
+}
+
+
+/// Whether a component takes the whole available width: because of its own `full_width`, or because it is in a column like the one of [`fill_width`].
+pub(crate) fn fills_width(ui: &Ui, full_width: bool) -> bool {
+  full_width || ui.layout().horizontal_justify()
+}
+
+
+/// Adds something that keeps its own size also in a column like the one of [`fill_width`], where egui would let it be clicked along the whole width.
+pub(crate) fn own_width<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+  if ui.layout().horizontal_justify() {
+    ui.horizontal(add_contents).inner
+  } else {
+    add_contents(ui)
+  }
+}
+
+
+/// Widths of parts next to each other that fill `available`, from the width each one needs \[px\]: all the same if the widest fits in that, otherwise what each one needs plus the same share of the rest. Never less than what they need.
+pub(crate) fn share_width(needed: &[f32], available: f32) -> Vec<f32> {
+  let count = needed.len() as f32;
+  let widest = needed.iter().copied().fold(0.0, f32::max);
+  if (widest * count) <= available {
+    return vec![available / count; needed.len()];
+  }
+  let rest = (available - needed.iter().sum::<f32>()).max(0.0);
+  needed.iter().map(|width| width + (rest / count)).collect()
 }
 
 

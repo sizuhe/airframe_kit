@@ -95,8 +95,8 @@ fn main() -> eframe::Result {
 | `inputs` | `TextInput`, `NumberInput`, `Slider`, `Checkbox`, `Select`, `Combobox` |
 | `choice` | `Choice`: an enum to pick from, for `Tabs::of`, `Segmented::of`, `Select::of` and `Sidebar::pages` |
 | `feedback` | `Alert`, `Marker`, `Progress`, `Spinner`, `RichTooltip` |
-| `navigation` | `Tabs`, `Segmented`, `Accordion`, `DropdownMenu`, `MenuItem`, `Sidebar` (with a `Logo`, and `Sidebar::toggle` for the status bar), `SidebarItem` |
-| `layout` | `Card`, `SplitView`, `GridLayout` (aligned rows, or a free masonry grid with `.masonry(true)`), `Form`, headings |
+| `navigation` | `Tabs`, `Segmented`, `Accordion` (with `title_button`s on the right of its header), `DropdownMenu`, `MenuItem`, `Sidebar` (with a `Logo`, and `Sidebar::toggle` for the status bar), `SidebarItem` |
+| `layout` | `Card`, `SplitView`, `GridLayout` (aligned rows, or a free masonry grid with `.masonry(true)`), `Form`, `fill_width`, headings |
 | `dock` | `Dock`, `DockLayout`: freeform panels (drag to split, stack as tabs or float) or a locked layout, on `egui_dock` |
 | `data` | `DataTable`, `Attachment` |
 | `bars` | `TopBar`, `StatusBar`, `Toolbar` |
@@ -144,6 +144,22 @@ GridLayout::new("cards").columns(3).min_column_width(240.0).masonry(true).show(u
   }
 });
 ```
+
+
+## Full width
+Components are as wide as they need. To take a column from one margin to the other, put it in `fill_width`; to do it with a single component, call its `.full_width()`:
+
+```rust
+fill_width(ui, |ui| {
+  ui.add(Button::primary("Calculate"));
+  ui.add(Select::of("shape", &mut shape));
+});
+
+ui.add(Toggle::new(&mut live, "Live"));    // As wide as its text
+ui.add(Button::secondary("Export").full_width());
+```
+
+`fill_width` also reaches what is inside accordions in the column. It leaves alone rows (`ui.horizontal`), fields of a `Form` (use `.full_width()` on them), components with a `.width(...)`, and icon buttons, tabs, switches, checkboxes and markers. Icon buttons and tabs have a `.full_width()` of their own. `ui.columns(2, ...)` and menus fill their components like `fill_width` does. Accordions, text inputs and progress bars always take the whole width.
 
 
 ## Logo and window icon

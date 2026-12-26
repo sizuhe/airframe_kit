@@ -18,9 +18,21 @@ use crate::buttons::IconButton;
 use crate::choice::{self, Choice};
 use crate::icons::{self, CARET_DOWN, CARET_RIGHT, SIDEBAR, SIDEBAR_SIMPLE};
 use crate::inputs::{LIST_ROW_HEIGHT, LIST_ROW_PADDING};
+use crate::layout::{fills_width, share_width};
 use crate::theme::{Theme, palette, tint};
 
 
+
+
+
+// ==================== CONSTANTS ====================
+/// Title buttons of an [`Accordion`]: icon size, space between buttons, and between the last one and the edge of the header \[px\].
+const TITLE_BUTTON_ICON: f32 = 14.0;
+const TITLE_BUTTON_GAP: f32 = 2.0;
+const TITLE_BUTTON_MARGIN: f32 = 4.0;
+
+/// Space on each side of the title of an [`Accordion`] \[px\].
+const TITLE_MARGIN: f32 = 10.0;
 
 
 
@@ -30,6 +42,7 @@ use crate::theme::{Theme, palette, tint};
 pub struct Tabs<'a, T: PartialEq + Clone> {
   value: &'a mut T,
   options: Cow<'a, [(T, &'a str)]>,
+  full_width: bool,
 }
 
 
@@ -45,6 +58,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
     Tabs {
       value,
       options: options.into(),
+      full_width: false,
     }
   }
 
@@ -57,7 +71,15 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
     Tabs {
       value,
       options: choice::options(),
+      full_width: false,
     }
+  }
+
+
+  /// Takes the whole available width, in equal parts; a column of [`fill_width`](crate::layout::fill_width) does not, because the line under the tabs already does.
+  pub fn full_width(mut self) -> Self {
+    self.full_width = true;
+    self
   }
 }
 
@@ -67,14 +89,19 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
     let colors = palette(ui);
     let font = egui::FontId::proportional(14.0);
 
+    let mut widths: Vec<f32> = self.options.iter().map(|(_, label)| ui.painter().layout_no_wrap(label.to_string(), font.clone(), colors.text).size().x + (2.0 * Self::PADDING)).collect();
+    if self.full_width {
+      widths = share_width(&widths, ui.available_width());
+    }
+
     let row = ui.horizontal(|ui| {
       ui.spacing_mut().item_spacing.x = 0.0;
       let mut changed = false;
 
-      for (option, label) in self.options.iter() {
+      for ((option, label), width) in self.options.iter().zip(widths) {
         let selected = option == self.value;
         let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), colors.text);
-        let size = Vec2::new(galley.size().x + (2.0 * Self::PADDING), galley.size().y + 12.0);
+        let size = Vec2::new(width, galley.size().y + 12.0);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
 
         // Hovered tabs get a light accent wash, so the one under the mouse stands out.
@@ -122,6 +149,7 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
 pub struct Segmented<'a, T: PartialEq + Clone> {
   value: &'a mut T,
   options: Cow<'a, [(T, &'a str)]>,
+  full_width: bool,
 }
 
 
@@ -129,12 +157,15 @@ impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
   /// Space between a segment's edges and its label, and segment height \[px\].
   const PADDING: f32 = 12.0;
   const HEIGHT: f32 = 24.0;
+  /// Space between segments \[px\].
+  const GAP: f32 = 2.0;
 
 
   pub fn new(value: &'a mut T, options: &'a [(T, &'a str)]) -> Self {
     Segmented {
       value,
       options: options.into(),
+      full_width: false,
     }
   }
 
@@ -147,7 +178,15 @@ impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
     Segmented {
       value,
       options: choice::options(),
+      full_width: false,
     }
+  }
+
+
+  /// Takes the whole available width, in equal parts.
+  pub fn full_width(mut self) -> Self {
+    self.full_width = true;
+    self
   }
 }
 
@@ -157,6 +196,7 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
     let colors = palette(ui);
     let theme = Theme::get(ui.ctx());
     let mut changed = false;
+    let fill = fills_width(ui, self.full_width);
 
     let mut response = egui::Frame::new()
       .fill(colors.surface)
@@ -165,9 +205,18 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
       .inner_margin(egui::Margin::same(2))
       .show(ui, |ui| {
         ui.horizontal(|ui| {
-          ui.spacing_mut().item_spacing.x = 2.0;
+          ui.spacing_mut().item_spacing.x = Self::GAP;
           let font = egui::TextStyle::Button.resolve(ui.style());
-          for (option, label) in self.options.iter() {
+          let mut widths: Vec<f32> = self.options.iter().map(|(_, label)| {
+            let (icon, text) = icons::split_icon(label);
+            let (_, width) = icons::label_layout(ui.painter(), icon.map(|icon| (icon, font.size)), text, &font, colors.text_strong);
+            width + (2.0 * Self::PADDING)
+          }).collect();
+          if fill {
+            let gaps = Self::GAP * self.options.len().saturating_sub(1) as f32;
+            widths = share_width(&widths, ui.available_width() - gaps);
+          }
+          for ((option, label), width) in self.options.iter().zip(widths) {
             let selected = option == self.value;
             let color = if selected {
               colors.on_accent
@@ -177,8 +226,7 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
             // A leading icon is centred by its shape and the text by its capitals (see icons::paint_label).
             let (icon, text) = icons::split_icon(label);
             let icon = icon.map(|icon| (icon, font.size));
-            let (_, width) = icons::label_layout(ui.painter(), icon, text, &font, color);
-            let mut button = egui::Button::new("").min_size(Vec2::new(width + (2.0 * Self::PADDING), Self::HEIGHT)).frame_when_inactive(selected);
+            let mut button = egui::Button::new("").min_size(Vec2::new(width, Self::HEIGHT)).frame_when_inactive(selected);
             if selected {
               button = button.fill(colors.accent);
             }
@@ -201,23 +249,25 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
 }
 
 
-/// Collapsible section with a full-width header (caret, optional icon, title). Remembers whether it is open.
+/// Collapsible section with a full-width header (caret, optional icon, title, optional buttons on the right). Remembers whether it is open.
 #[must_use = "call `.show(ui, |ui| ...)`"]
-pub struct Accordion {
+pub struct Accordion<'a> {
   title: String,
   icon: Option<&'static str>,
   default_open: bool,
   id_salt: Option<egui::IdSalt>,
+  title_buttons: Vec<(IconButton, &'a mut bool)>,
 }
 
 
-impl Accordion {
+impl<'a> Accordion<'a> {
   pub fn new(title: impl Into<String>) -> Self {
     Accordion {
       title: title.into(),
       icon: None,
       default_open: false,
       id_salt: None,
+      title_buttons: Vec::new(),
     }
   }
 
@@ -242,6 +292,21 @@ impl Accordion {
   }
 
 
+  /// Adds a small icon button at the right end of the header, after the ones added before, shown whether the section is open or closed. `clicked` is set to whether it was clicked in this frame; clicking it does not open or close the section. Act on it after [`Accordion::show`], so the button can change what the body shows:
+  ///
+  /// ```ignore
+  /// let mut reset = false;
+  /// Accordion::new("Wire").title_button(IconButton::new(icons::ARROW_COUNTER_CLOCKWISE).tooltip("Reset"), &mut reset).show(ui, |ui| ...);
+  /// if reset { ... }
+  /// ```
+  ///
+  /// The icon size is always the one that fits the header.
+  pub fn title_button(mut self, button: IconButton, clicked: &'a mut bool) -> Self {
+    self.title_buttons.push((button, clicked));
+    self
+  }
+
+
   /// Draws the header and, when open, the body. Returns the body's result if it was shown.
   pub fn show<R>(self, ui: &mut Ui, add_body: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     let colors = palette(ui);
@@ -262,6 +327,18 @@ impl Accordion {
     };
     ui.painter().rect(rect, theme.radius_small, fill, Stroke::new(1.0, colors.border), egui::StrokeKind::Inside);
 
+    // On top of the header, so a click on a button does not reach it. From right to left, so the last button added is at the edge.
+    let mut title_end = rect.right() - TITLE_MARGIN;
+    if !self.title_buttons.is_empty() {
+      let area = rect.shrink2(Vec2::new(TITLE_BUTTON_MARGIN, 0.0));
+      let mut buttons = ui.new_child(egui::UiBuilder::new().id_salt(id.with("title_buttons")).max_rect(area).layout(egui::Layout::right_to_left(Align::Center)));
+      buttons.spacing_mut().item_spacing.x = TITLE_BUTTON_GAP;
+      for (button, clicked) in self.title_buttons.into_iter().rev() {
+        *clicked = buttons.add(button.size(TITLE_BUTTON_ICON)).clicked();
+      }
+      title_end = buttons.min_rect().left() - TITLE_BUTTON_MARGIN;
+    }
+
     let caret = if state.is_open() {
       CARET_DOWN
     } else {
@@ -271,13 +348,19 @@ impl Accordion {
       Some(icon) => format!("{caret}   {icon}  {}", self.title),
       None => format!("{caret}   {}", self.title),
     };
-    let font = egui::FontId::proportional(14.0);
-    ui.painter().text(egui::pos2(rect.left() + 10.0, rect.center().y), egui::Align2::LEFT_CENTER, text, font, colors.text_strong);
+    // A title without enough room ends in "…".
+    let title_start = rect.left() + TITLE_MARGIN;
+    let mut title = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(14.0), colors.text_strong);
+    title.wrap = egui::text::TextWrapping::truncate_at_width((title_end - title_start).max(0.0));
+    let title = ui.painter().layout_job(title);
+    let title_rect = egui::Align2::LEFT_CENTER.anchor_size(egui::pos2(title_start, rect.center().y), title.size());
+    ui.painter().galley(title_rect.min, title, colors.text_strong);
 
     // ---------- BODY ----------
+    // No margin on the right: what fills the width ends in line with the header.
     let body = state.show_body_unindented(ui, |ui| {
       egui::Frame::new()
-        .inner_margin(egui::Margin { left: 12, right: 6, top: 6, bottom: 8 })
+        .inner_margin(egui::Margin { left: 12, right: 0, top: 6, bottom: 8 })
         .show(ui, add_body)
         .inner
     });
@@ -302,6 +385,7 @@ pub struct DropdownMenu {
   tooltip: Option<String>,
   align: RectAlign,
   keep_open: bool,
+  full_width: bool,
 }
 
 
@@ -312,6 +396,7 @@ impl DropdownMenu {
       tooltip: None,
       align: RectAlign::BOTTOM_START,
       keep_open: false,
+      full_width: false,
     }
   }
 
@@ -325,6 +410,13 @@ impl DropdownMenu {
   /// Opened by a text button with a caret.
   pub fn text(text: impl Into<String>) -> Self {
     Self::new(MenuTrigger::Text(text.into()))
+  }
+
+
+  /// Takes the whole available width.
+  pub fn full_width(mut self) -> Self {
+    self.full_width = true;
+    self
   }
 
 
@@ -351,8 +443,21 @@ impl DropdownMenu {
   /// Draws the button and, while open, the menu. Returns the menu's result while it is open.
   pub fn show<R>(self, ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {
     let mut response = match self.trigger {
-      MenuTrigger::Icon(icon) => ui.add(IconButton::new(icon)),
-      MenuTrigger::Text(text) => ui.button(format!("{text}  {CARET_DOWN}")),
+      MenuTrigger::Icon(icon) => {
+        let mut button = IconButton::new(icon);
+        if self.full_width {
+          button = button.full_width();
+        }
+        ui.add(button)
+      }
+      MenuTrigger::Text(text) => {
+        if fills_width(ui, self.full_width) {
+          // Text on the left and caret on the right, like a `Select`.
+          ui.add(egui::Button::new(text).right_text(egui::RichText::new(CARET_DOWN).color(palette(ui).text)).min_size(Vec2::new(ui.available_width(), 0.0)))
+        } else {
+          ui.button(format!("{text}  {CARET_DOWN}"))
+        }
+      }
     };
     if let Some(tooltip) = self.tooltip {
       response = response.on_hover_text(tooltip);

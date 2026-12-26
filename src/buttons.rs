@@ -11,6 +11,7 @@ use eframe::egui;
 use egui::{Align, FontId, Response, Sense, TextStyle, Ui, Vec2, Widget};
 
 use crate::icons;
+use crate::layout::{fills_width, own_width};
 use crate::theme::{Theme, palette};
 
 
@@ -202,6 +203,7 @@ pub struct IconButton {
   selected: bool,
   tooltip: Option<String>,
   size: Option<f32>,
+  full_width: bool,
 }
 
 
@@ -212,6 +214,7 @@ impl IconButton {
       selected: false,
       tooltip: None,
       size: None,
+      full_width: false,
     }
   }
 
@@ -234,6 +237,13 @@ impl IconButton {
     self.size = Some(size);
     self
   }
+
+
+  /// Takes the whole available width; a column of [`fill_width`](crate::layout::fill_width) does not, because an icon has nothing to fill it with.
+  pub fn full_width(mut self) -> Self {
+    self.full_width = true;
+    self
+  }
 }
 
 
@@ -244,7 +254,12 @@ impl Widget for IconButton {
     let size = self.size.unwrap_or(theme.icon_size);
 
     // Square-ish button around the icon, painted by hand so the icon's ink is exactly centred.
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(size + 12.0, size + 8.0), Sense::click());
+    let width = if self.full_width {
+      ui.available_width()
+    } else {
+      size + 12.0
+    };
+    let (rect, response) = own_width(ui, |ui| ui.allocate_exact_size(Vec2::new(width, size + 8.0), Sense::click()));
     let (fill, color) = if self.selected {
       (colors.accent, colors.on_accent)
     } else if response.hovered() {
@@ -269,6 +284,7 @@ pub struct Toggle<'a> {
   value: &'a mut bool,
   text: String,
   icon: Option<&'static str>,
+  full_width: bool,
 }
 
 
@@ -278,12 +294,20 @@ impl<'a> Toggle<'a> {
       value,
       text: text.into(),
       icon: None,
+      full_width: false,
     }
   }
 
 
   pub fn icon(mut self, icon: &'static str) -> Self {
     self.icon = Some(icon);
+    self
+  }
+
+
+  /// Takes the whole available width.
+  pub fn full_width(mut self) -> Self {
+    self.full_width = true;
     self
   }
 }
@@ -299,7 +323,12 @@ impl Widget for Toggle<'_> {
       colors.text_strong
     };
     let (_, content_width) = icons::label_layout(ui.painter(), self.icon.map(|icon| (icon, font.size)), &self.text, &font, color);
-    let size = Vec2::new(content_width + (2.0 * BUTTON_PADDING), TOGGLE_HEIGHT);
+    let width = if fills_width(ui, self.full_width) {
+      ui.available_width()
+    } else {
+      content_width + (2.0 * BUTTON_PADDING)
+    };
+    let size = Vec2::new(width, TOGGLE_HEIGHT);
     let mut response = ui.add(egui::Button::selectable(*self.value, "").min_size(size));
     icons::paint_label(ui.painter(), response.rect, Align::Center, self.icon.map(|icon| (icon, font.size)), &self.text, &font, color);
 

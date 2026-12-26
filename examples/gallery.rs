@@ -28,6 +28,9 @@ const LOGO_PNG: &[u8] = include_bytes!("../assets/logo/airframe-dark-256.png");
 /// Initial window size \[px\].
 const WINDOW_SIZE: [f32; 2] = [1280.0, 840.0];
 
+/// Supply voltage at the start and after a reset \[V\].
+const VOLTAGE_DEFAULT: f64 = 32.0;
+
 /// Duration of the demo simulation loop \[s\].
 const SIMULATION_DURATION: f64 = 8.0;
 
@@ -271,7 +274,7 @@ impl Gallery {
       search: String::new(),
       password: String::new(),
       length: 1.2,
-      voltage: 32.0,
+      voltage: VOLTAGE_DEFAULT,
       slider: 0.4,
       agree: true,
       shape: Shape::Square,
@@ -474,9 +477,13 @@ impl Gallery {
             ui.label("AWG 16, 1.291 mm, no insulation.");
           });
           ui.add_space(4.0);
-          Accordion::new("Power supply").icon(icons::LIGHTNING).show(ui, |ui| {
-            ui.label("32 V per pair.");
+          let mut reset = false;
+          Accordion::new("Power supply").icon(icons::LIGHTNING).title_button(IconButton::new(icons::ARROW_COUNTER_CLOCKWISE).tooltip("Reset the voltage"), &mut reset).show(ui, |ui| {
+            ui.add(NumberInput::new(&mut self.voltage).unit("V").range(0.0..=60.0).decimals(1));
           });
+          if reset {
+            self.voltage = VOLTAGE_DEFAULT;
+          }
           ui.add_space(4.0);
           Accordion::new("Profile").icon(icons::SQUARE).show(ui, |ui| {
             ui.label("45 mm aluminium, slot 10.2 × 11 mm.");
@@ -566,6 +573,21 @@ impl Gallery {
           if let Some(index) = remove {
             self.attachments.remove(index);
           }
+        });
+      });
+
+      grid.cell(|ui| {
+        Card::new().title("Full width").note("A whole column, or a single component").show(ui, |ui| {
+          fill_width(ui, |ui| {
+            ui.add(Segmented::of(&mut self.segment));
+            ui.add(Select::of("full_width_shape", &mut self.shape));
+            ui.add(NumberInput::new(&mut self.voltage).unit("V").range(0.0..=60.0).decimals(1));
+          });
+          ui.add_space(4.0);
+          Accordion::new("Only the button").default_open(true).show(ui, |ui| {
+            ui.add(Toggle::new(&mut self.live, "Live").icon(icons::BROADCAST));
+            ui.add(Button::secondary("Export").icon(icons::FILE_ARROW_DOWN).full_width());
+          });
         });
       });
 
