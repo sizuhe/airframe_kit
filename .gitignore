@@ -1,2 +1,11 @@
 /target
 /bin
+
+
+
+
+
+.claude/
+.ai_work/
+/tests/
+README_AI.md
