@@ -1,4 +1,4 @@
-//! Icon constants: the Phosphor icon font (regular weight), re-exported so apps write `airframe::icons::CUBE`, plus [`paint`] to draw an icon exactly centred and [`paint_label`] to draw an icon and a text centred together.
+//! Icon constants: the Phosphor icon font (regular weight), re-exported so apps write `airframe_kit::icons::CUBE`, plus [`paint`] to draw an icon exactly centred and [`paint_label`] to draw an icon and a text centred together.
 //!
 //! [`Theme::install`](crate::Theme::install) adds the font to egui, so an icon can also go in any text: `format!("{} Save", icons::FLOPPY_DISK)`. Browse the icons at <https://phosphoricons.com>.
 
@@ -11,13 +11,11 @@ use std::sync::Arc;
 use eframe::egui;
 use egui::{Align, Color32, FontId, Galley, Painter, Pos2, Rect};
 
+use crate::utils::constants::{ICON_LABEL_GAP, ICON_PRIVATE_USE};
+// Public name of the icon-to-text gap, kept for apps that use it.
+pub use crate::utils::constants::ICON_LABEL_GAP as LABEL_GAP;
 
 
-
-
-// ==================== CONSTANTS ====================
-/// Space between an icon and its text in [`paint_label`] \[px\].
-pub const LABEL_GAP: f32 = 7.0;
 
 
 
@@ -69,7 +67,7 @@ pub fn paint(painter: &Painter, center: Pos2, icon: &str, size: f32, color: Colo
 /// Splits a label that starts with an icon (e.g. `format!("{SUN} Light")`) into the icon and the rest of the text, so they can be centred separately with [`paint_label`]. Icons are the font's private-use characters.
 pub fn split_icon(label: &str) -> (Option<&str>, &str) {
   match label.chars().next() {
-    Some(first) if ('\u{E000}'..='\u{F8FF}').contains(&first) => {
+    Some(first) if ICON_PRIVATE_USE.contains(&first) => {
       let end = first.len_utf8();
       (Some(&label[..end]), label[end..].trim_start())
     }
@@ -83,7 +81,7 @@ pub fn label_layout(painter: &Painter, icon: Option<(&str, f32)>, text: &str, fo
   let galley = painter.layout_no_wrap(text.to_owned(), font.clone(), color);
   let icon_width = match (icon, text.is_empty()) {
     (Some((_, size)), true) => size,
-    (Some((_, size)), false) => size + LABEL_GAP,
+    (Some((_, size)), false) => size + ICON_LABEL_GAP,
     (None, _) => 0.0,
   };
   let width = icon_width + galley.size().x;
@@ -103,7 +101,7 @@ pub fn paint_label(painter: &Painter, rect: Rect, align: Align, icon: Option<(&s
 
   if let Some((icon, size)) = icon {
     paint(painter, Pos2::new(left + (size / 2.0), middle), icon, size, color);
-    left += size + LABEL_GAP;
+    left += size + ICON_LABEL_GAP;
   }
   if !text.is_empty() {
     painter.galley(Pos2::new(left, middle - cap_middle(painter, font)), galley, color);

@@ -14,6 +14,7 @@ use egui::{Response, RichText, Ui, Widget};
 
 use crate::buttons::IconButton;
 use crate::icons::{PAUSE, PLAY, REPEAT, SKIP_BACK};
+use crate::utils::constants::{PLAYBACK_MAX_STEP, PLAYBACK_SPEED_WIDTH, PLAYBACK_SPEEDS, TEXT_SIZE_CAPTION};
 
 
 
@@ -36,12 +37,6 @@ pub struct Playback {
 
 
 impl Playback {
-  /// Longest frame step taken into account \[s\]: after a pause or a slow frame the time does not jump.
-  const MAX_STEP: f64 = 0.1;
-  /// Speeds offered by the controls.
-  const SPEEDS: [f64; 6] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0];
-
-
   /// Stopped at 0, looping, real-time speed.
   pub fn new(duration: f64) -> Self {
     Playback {
@@ -60,7 +55,7 @@ impl Playback {
       return false;
     }
 
-    let step = (ctx.input(|input| input.stable_dt) as f64).min(Self::MAX_STEP);
+    let step = (ctx.input(|input| input.stable_dt) as f64).min(PLAYBACK_MAX_STEP);
     self.time += step * self.speed;
     if self.time >= self.duration {
       if self.looping {
@@ -138,17 +133,17 @@ impl Widget for PlaybackControls<'_> {
           playback.playing = !playback.playing;
         }
 
-        ui.label(RichText::new(format!("{:.2} / {:.2} {}", playback.time, playback.duration, self.unit)).monospace().size(12.0));
+        ui.label(RichText::new(format!("{:.2} / {:.2} {}", playback.time, playback.duration, self.unit)).monospace().size(TEXT_SIZE_CAPTION));
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
           if ui.add(IconButton::new(REPEAT).selected(playback.looping).tooltip("Loop")).clicked() {
             playback.looping = !playback.looping;
           }
           egui::ComboBox::from_id_salt("playback_speed")
-            .width(56.0)
+            .width(PLAYBACK_SPEED_WIDTH)
             .selected_text(format!("{}×", playback.speed))
             .show_ui(ui, |ui| {
-              for speed in Playback::SPEEDS {
+              for speed in PLAYBACK_SPEEDS {
                 ui.selectable_value(&mut playback.speed, speed, format!("{speed}×"));
               }
             });

@@ -9,6 +9,10 @@ use egui::{Color32, Rect, Response, Sense, Stroke, Ui, Vec2, Widget};
 
 use crate::choice::Choice;
 use crate::theme::palette;
+use crate::utils::constants::{
+  BORDER_WIDTH, COLORBAR_DECIMALS, COLORBAR_NUMBER_ROOM, COLORBAR_PIECE_OVERLAP, COLORBAR_STEPS, COLORBAR_TEXT_GAP, COLORBAR_TEXT_GAP_BELOW, COLORBAR_THICKNESS,
+  COLORBAR_VERTICAL_LENGTH, COLORMAP_COOLWARM, COLORMAP_GRAYSCALE, COLORMAP_INFERNO, COLORMAP_PLASMA, COLORMAP_VIRIDIS, TEXT_SIZE_CAPTION, TEXT_SIZE_SMALL,
+};
 
 
 
@@ -50,11 +54,11 @@ impl Colormap {
   /// Colour stops at 0, 0.25, 0.5, 0.75 and 1.
   fn stops(self) -> [[u8; 3]; 5] {
     match self {
-      Colormap::Viridis => [[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37]],
-      Colormap::Plasma => [[13, 8, 135], [126, 3, 168], [204, 71, 120], [248, 149, 64], [240, 249, 33]],
-      Colormap::Inferno => [[0, 0, 4], [87, 16, 110], [188, 55, 84], [249, 142, 9], [252, 255, 164]],
-      Colormap::Coolwarm => [[59, 76, 192], [141, 176, 254], [221, 221, 221], [244, 154, 123], [180, 4, 38]],
-      Colormap::Grayscale => [[0, 0, 0], [64, 64, 64], [128, 128, 128], [191, 191, 191], [255, 255, 255]],
+      Colormap::Viridis => COLORMAP_VIRIDIS,
+      Colormap::Plasma => COLORMAP_PLASMA,
+      Colormap::Inferno => COLORMAP_INFERNO,
+      Colormap::Coolwarm => COLORMAP_COOLWARM,
+      Colormap::Grayscale => COLORMAP_GRAYSCALE,
     }
   }
 
@@ -67,7 +71,8 @@ impl Colormap {
     let index = (position as usize).min(stops.len() - 2);
     let fraction = position - index as f64;
     let mix = |a: u8, b: u8| (a as f64 + ((b as f64 - a as f64) * fraction) + 0.5) as u8;
-    let (low, high) = (stops[index], stops[index + 1]);
+    let low = stops[index];
+    let high = stops[index + 1];
 
     Color32::from_rgb(mix(low[0], high[0]), mix(low[1], high[1]), mix(low[2], high[2]))
   }
@@ -109,20 +114,13 @@ pub struct ColorBar {
 
 
 impl ColorBar {
-  /// Pieces the gradient is drawn with.
-  const STEPS: usize = 48;
-  /// Thickness of the bar, and length of a vertical one unless given \[px\].
-  const THICKNESS: f32 = 12.0;
-  const VERTICAL_LENGTH: f32 = 180.0;
-
-
   pub fn new(colormap: Colormap, min: f64, max: f64) -> Self {
     ColorBar {
       colormap,
       min,
       max,
       label: None,
-      decimals: 1,
+      decimals: COLORBAR_DECIMALS,
       length: None,
       vertical: false,
     }
@@ -160,40 +158,72 @@ impl ColorBar {
 impl Widget for ColorBar {
   fn ui(self, ui: &mut Ui) -> Response {
     let colors = palette(ui);
-    let font = egui::FontId::proportional(11.0);
-    let (min_text, max_text) = (format!("{:.*}", self.decimals, self.min), format!("{:.*}", self.decimals, self.max));
+    let font = egui::FontId::proportional(TEXT_SIZE_SMALL);
+    let min_text = format!("{:.*}", self.decimals, self.min);
+    let max_text = format!("{:.*}", self.decimals, self.max);
 
     let draw = |ui: &mut Ui| {
       if let Some(label) = &self.label {
-        ui.label(egui::RichText::new(label).size(12.0).color(colors.text));
+        ui.label(egui::RichText::new(label).size(TEXT_SIZE_CAPTION).color(colors.text));
       }
       let size = if self.vertical {
-        Vec2::new(Self::THICKNESS, self.length.unwrap_or(Self::VERTICAL_LENGTH))
+        Vec2::new(COLORBAR_THICKNESS, self.length.unwrap_or(COLORBAR_VERTICAL_LENGTH))
       } else {
-        Vec2::new(self.length.unwrap_or(ui.available_width()), Self::THICKNESS)
+        Vec2::new(self.length.unwrap_or(ui.available_width()), COLORBAR_THICKNESS)
       };
       let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
 
-      for step in 0..Self::STEPS {
-        let (start, end) = (step as f32 / Self::STEPS as f32, (step + 1) as f32 / Self::STEPS as f32);
+      for step in 0..COLORBAR_STEPS {
+        let start = step as f32 / COLORBAR_STEPS as f32;
+        let end = (step + 1) as f32 / COLORBAR_STEPS as f32;
         let color = self.colormap.sample(((start + end) / 2.0) as f64);
         let piece = if self.vertical {
-          Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - (end * rect.height())), egui::pos2(rect.right(), rect.bottom() - (start * rect.height())))
+          Rect::from_min_max(
+            egui::pos2(rect.left(), rect.bottom() - (end * rect.height())),
+            egui::pos2(rect.right(), rect.bottom() - (start * rect.height())),
+          )
         } else {
-          Rect::from_min_max(egui::pos2(rect.left() + (start * rect.width()), rect.top()), egui::pos2(rect.left() + (end * rect.width()), rect.bottom()))
+          Rect::from_min_max(
+            egui::pos2(rect.left() + (start * rect.width()), rect.top()),
+            egui::pos2(rect.left() + (end * rect.width()), rect.bottom()),
+          )
         };
-        ui.painter().rect_filled(piece.expand(0.5), 0.0, color);
+        ui.painter().rect_filled(piece.expand(COLORBAR_PIECE_OVERLAP), 0.0, color);
       }
-      ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, colors.border), egui::StrokeKind::Outside);
+      ui.painter().rect_stroke(rect, 0.0, Stroke::new(BORDER_WIDTH, colors.border), egui::StrokeKind::Outside);
 
       let painter = ui.painter();
       if self.vertical {
-        painter.text(rect.right_bottom() + Vec2::new(4.0, 0.0), egui::Align2::LEFT_BOTTOM, &min_text, font.clone(), colors.text);
-        painter.text(rect.right_top() + Vec2::new(4.0, 0.0), egui::Align2::LEFT_TOP, &max_text, font.clone(), colors.text);
+        painter.text(
+          rect.right_bottom() + Vec2::new(COLORBAR_TEXT_GAP, 0.0),
+          egui::Align2::LEFT_BOTTOM,
+          &min_text,
+          font.clone(),
+          colors.text,
+        );
+        painter.text(
+          rect.right_top() + Vec2::new(COLORBAR_TEXT_GAP, 0.0),
+          egui::Align2::LEFT_TOP,
+          &max_text,
+          font.clone(),
+          colors.text,
+        );
       } else {
-        painter.text(rect.left_bottom() + Vec2::new(0.0, 2.0), egui::Align2::LEFT_TOP, &min_text, font.clone(), colors.text);
-        painter.text(rect.right_bottom() + Vec2::new(0.0, 2.0), egui::Align2::RIGHT_TOP, &max_text, font.clone(), colors.text);
-        ui.add_space(14.0);    // Room for the numbers under the bar.
+        painter.text(
+          rect.left_bottom() + Vec2::new(0.0, COLORBAR_TEXT_GAP_BELOW),
+          egui::Align2::LEFT_TOP,
+          &min_text,
+          font.clone(),
+          colors.text,
+        );
+        painter.text(
+          rect.right_bottom() + Vec2::new(0.0, COLORBAR_TEXT_GAP_BELOW),
+          egui::Align2::RIGHT_TOP,
+          &max_text,
+          font.clone(),
+          colors.text,
+        );
+        ui.add_space(COLORBAR_NUMBER_ROOM); // Room for the numbers under the bar.
       }
       response
     };

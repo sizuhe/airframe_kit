@@ -6,20 +6,11 @@
 
 use eframe::egui::Color32;
 
+use crate::utils::constants::{COLOR_GAMUT_TOLERANCE, COLOR_SEARCH_STEPS};
+// Public names of the contrast targets, kept for apps that use them.
+pub use crate::utils::constants::{COLOR_CONTRAST_GRAPHICS as CONTRAST_GRAPHICS, COLOR_CONTRAST_TEXT as CONTRAST_TEXT};
 
 
-
-
-// ==================== CONSTANTS ====================
-/// Contrast ratio WCAG 2 asks for normal text (level AA).
-pub const CONTRAST_TEXT: f32 = 4.5;
-/// Contrast ratio WCAG 2 asks for large text, icons, outlines and other graphical objects (level AA).
-pub const CONTRAST_GRAPHICS: f32 = 3.0;
-
-/// Steps of the bisections in [`with_contrast`] and the gamut mapping.
-const SEARCH_STEPS: u8 = 24;
-/// Tolerance on linear RGB channels when checking that a colour fits in sRGB.
-const GAMUT_TOLERANCE: f32 = 1e-4;
 
 
 
@@ -64,7 +55,7 @@ fn oklab_to_linear(lab: [f32; 3]) -> [f32; 3] {
 
 /// Whether linear RGB channels fit in sRGB.
 fn in_gamut(linear: [f32; 3]) -> bool {
-  linear.iter().all(|channel| (-GAMUT_TOLERANCE..=(1.0 + GAMUT_TOLERANCE)).contains(channel))
+  linear.iter().all(|channel| (-COLOR_GAMUT_TOLERANCE..=(1.0 + COLOR_GAMUT_TOLERANCE)).contains(channel))
 }
 
 
@@ -104,7 +95,7 @@ pub fn from_oklab(lab: [f32; 3]) -> Color32 {
   if !in_gamut(linear) {
     // Bisection on the chroma scale: the largest one that still fits.
     let (mut fits, mut outside) = (0.0, 1.0);
-    for _ in 0..SEARCH_STEPS {
+    for _ in 0..COLOR_SEARCH_STEPS {
       let scale = (fits + outside) / 2.0;
       if in_gamut(oklab_to_linear([lightness, a * scale, b * scale])) {
         fits = scale;
@@ -170,7 +161,7 @@ pub fn with_contrast_towards(color: Color32, against: Color32, target: f32, ligh
 
   // Bisection between the original lightness (not enough) and the end (enough, or the best possible).
   let (mut low, mut high) = (start, end);
-  for _ in 0..SEARCH_STEPS {
+  for _ in 0..COLOR_SEARCH_STEPS {
     let middle = (low + high) / 2.0;
     if contrast_ratio(oklch(middle, chroma, hue), against) >= target {
       high = middle;

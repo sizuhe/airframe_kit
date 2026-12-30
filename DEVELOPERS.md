@@ -6,6 +6,7 @@ For people building apps with Airframe and for working on Airframe itself. What 
 # Setup
 ## Requirements
 - Rust 1.95 or newer ([rustup](https://rustup.rs/)); the crate uses edition 2024.
+- Airframe is meant for Linux, Windows and macOS. Besides what the Rust toolchain itself needs (the MSVC Build Tools on Windows, the Xcode Command Line Tools on macOS), only Linux needs extra packages. macOS has not been tested yet.
 - Linux: `sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev` (what eframe needs), and a desktop portal (`xdg-desktop-portal-gtk` or `-kde`) or `zenity` for the file dialogs. In WSL: `sudo apt-get install zenity`.
 
 
@@ -21,7 +22,7 @@ Every component has a page, and `examples/gallery.rs` is the reference for how t
 ```sh
 rustup target add x86_64-pc-windows-gnu
 sudo apt-get install mingw-w64
-cargo build --example gallery --target x86_64-pc-windows-gnu
+cargo build --release --example gallery --target x86_64-pc-windows-gnu
 ```
 
 The program is `target/x86_64-pc-windows-gnu/release/examples/gallery.exe`. The Windows 11 snap layouts (`window/snap_layout.rs`) only exist in Windows builds.
@@ -36,7 +37,7 @@ airframe_kit = { git = "https://github.com/sizuhe/airframe_kit", tag = "v0.x.x" 
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 ```
 
-> Replace `v0.x.x` with the latest release tag, e.g. `v0.1.0`.
+> Replace `v0.x.x` with the latest tag on the repository's Releases page. The examples here need `v0.2.0` or later.
 
 Pin a `tag` (or `rev`) so builds do not change when the repository moves on. Update with a new tag and `cargo update -p airframe_kit`.
 
@@ -174,7 +175,7 @@ AppWindow::new("My app").icon(LOGO_PNG).run(|_creation| App::default())
 Sidebar::new("pages").logo(Logo::png(LOGO_PNG)).show(ui, |ui| Sidebar::pages(ui, &mut self.page, Page::ALL));
 ```
 
-On Wayland the window icon comes from the app's `.desktop` file, not from the program.
+On Wayland the window icon comes from the app's `.desktop` file, and on macOS from the app bundle, not from the program.
 
 
 ## Enums to pick from
@@ -323,7 +324,7 @@ Keep long recordings in a `Samples` in the app's state, add points with `push` a
 
 
 ## Measuring
-`FrameStats` gives a smoothed CPU time per frame and frame rate (`stats.label()`), and prints them once a second when `AIRFRAME_FRAME_LOG` is set. `cargo run --example bench` times charts and 3D views of several sizes; add a word to run only the scenarios that contain it. On Linux with Mesa, `GALLIUM_NOOP=1` leaves out the GPU's share. Apps stay idle (0 % CPU) when nothing changes: Airframe only requests repaints for animations, playback and indeterminate progress bars.
+`FrameStats` gives a smoothed CPU time per frame and frame rate (`stats.label()`), and prints them once a second when `AIRFRAME_FRAME_LOG` is set. `cargo run --release --example bench` times charts and 3D views of several sizes; add a word to run only the scenarios that contain it. On Linux with Mesa, `GALLIUM_NOOP=1` leaves out the GPU's share. Apps stay idle (0 % CPU) when nothing changes: Airframe only requests repaints for animations, playback and indeterminate progress bars.
 
 
 
@@ -342,12 +343,14 @@ Keep long recordings in a `Samples` in the app's state, add points with `push` a
 | `src/overlay.rs` | Internal: hover box, corner buttons (ⓘ, PDF) and PDF export, shared by charts and 3D views |
 | `src/files.rs` | Native file dialogs, PDF writer |
 | `src/perf.rs` | `FrameStats` |
+| `src/utils/` | Internal: `constants.rs` (every constant, with its unit), `ids.rs` (unique version numbers of data), `style.rs` (look shared by several components) |
 | `src/window/` | Window decorations; `snap_layout.rs`: Windows 11 snap layouts |
 | `src/scene/` | 3D: camera, primitives, view and CPU renderer (`view.rs`), OpenGL renderer (`gpu.rs`), colour maps, playback, vector maths |
 | `examples/gallery.rs` | The gallery: one page per component group |
 | `examples/bench.rs` | Times of the charts and 3D views |
 | `assets/logo/` | The Airframe logo: SVG sources (dark and light variations) and the dark one rendered at 256 px, the gallery's window icon and sidebar logo |
 | `docs/images/` | Screenshots for the README |
+| `.github/workflows/tag.yml` | Creates the release tag when the version in `Cargo.toml` changes on `master` |
 
 
 ## Code conventions
@@ -374,9 +377,12 @@ In the gallery, go through every page in light and dark mode, with both presets.
 
 
 ## Releases
+Airframe is released only as git tags on GitHub; it is not published on crates.io.
+
 1. Set the version in `Cargo.toml`.
-2. Update the `tag = "vX.Y.Z"` lines in `README.md`, `DEVELOPERS.md` and `src/lib.rs`.
-3. Run the checks.
-4. Commit, tag and push: `git tag vX.Y.Z && git push && git push origin vX.Y.Z`.
+2. Run the checks.
+3. Commit and push to `master`. The workflow `.github/workflows/tag.yml` then creates the tag `vX.Y.Z` on that commit; do not create it by hand. It does not run the checks, so step 2 is what keeps a broken version from being tagged.
+
+The `[dependencies]` examples in `README.md` and here use the placeholder `v0.x.x`, so they do not change with a release.
 
 Versions follow semantic versioning: while the version is 0.x, a minor bump (0.1 → 0.2) may break the API.

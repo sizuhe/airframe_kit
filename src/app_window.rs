@@ -14,16 +14,10 @@ use eframe::egui;
 use egui::{Id, Vec2};
 
 use crate::theme::Theme;
+use crate::utils::constants::{WINDOW_MIN_SIZE_DEFAULT, WINDOW_SIZE_DEFAULT};
 use crate::window::native_options;
 
 
-
-
-
-// ==================== CONSTANTS ====================
-/// Initial and smallest window size unless given \[px\]. The smallest one lets Windows 11 snap the window into a third or a quarter of the screen.
-const SIZE: [f32; 2] = [1100.0, 720.0];
-const MIN_SIZE: [f32; 2] = [500.0, 400.0];
 
 
 
@@ -52,8 +46,8 @@ impl AppWindow {
   pub fn new(name: impl Into<String>) -> Self {
     AppWindow {
       name: name.into(),
-      size: SIZE,
-      min_size: MIN_SIZE,
+      size: WINDOW_SIZE_DEFAULT,
+      min_size: WINDOW_MIN_SIZE_DEFAULT,
       icon: None,
       theme: Theme::default(),
     }
@@ -74,7 +68,7 @@ impl AppWindow {
   }
 
 
-  /// Window and taskbar icon: the bytes of a PNG file, e.g. from `include_bytes!`. Wayland takes it from the app's `.desktop` file instead.
+  /// Window and taskbar icon: the bytes of a PNG file, e.g. from `include_bytes!`. Wayland takes it from the app's `.desktop` file instead, and macOS from the app bundle.
   pub fn icon(mut self, png: &'static [u8]) -> Self {
     self.icon = Some(png);
     self

@@ -17,22 +17,17 @@ use egui::{Align, InnerResponse, RectAlign, Response, Sense, Stroke, Ui, Vec2, W
 use crate::buttons::IconButton;
 use crate::choice::{self, Choice};
 use crate::icons::{self, CARET_DOWN, CARET_RIGHT, SIDEBAR, SIDEBAR_SIMPLE};
-use crate::inputs::{LIST_ROW_HEIGHT, LIST_ROW_PADDING};
 use crate::layout::{fills_width, share_width};
-use crate::theme::{Theme, palette, tint};
+use crate::theme::{Theme, palette};
+use crate::utils::constants::{
+  ACCORDION_BODY_MARGIN, ACCORDION_BUTTON_GAP, ACCORDION_BUTTON_ICON, ACCORDION_BUTTON_MARGIN, ACCORDION_HEADER_HEIGHT, ACCORDION_TITLE_MARGIN, BAR_MARGIN, BORDER_WIDTH, LIST_ROW_HEIGHT,
+  LIST_ROW_PADDING, LOGO_RADIUS_EXTRA, LOGO_SIZE, LOGO_TEXT_SIZE, MENU_ITEM_GAP, MENU_ITEM_SHORTCUT_GAP, SEGMENTED_GAP, SEGMENTED_HEIGHT, SEGMENTED_MARGIN, SEGMENTED_PADDING,
+  SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_ITEM_GAP, SIDEBAR_ITEM_HEIGHT, SIDEBAR_ITEM_ICON_COLUMN, SIDEBAR_ITEM_ICON_ONLY_WIDTH, SIDEBAR_ITEM_ICON_SCALE, SIDEBAR_MARGIN, SIDEBAR_MARGIN_VERTICAL,
+  SIDEBAR_TOGGLE_GAP, SIDEBAR_WIDTH, TAB_PADDING, TAB_UNDERLINE, TAB_VERTICAL_PADDING, TEXT_SIZE_LABEL, WINDOW_TOP_INSET,
+};
+use crate::utils::style::{hover_wash, icon_button_size, item_colors};
 
 
-
-
-
-// ==================== CONSTANTS ====================
-/// Title buttons of an [`Accordion`]: icon size, space between buttons, and between the last one and the edge of the header \[px\].
-const TITLE_BUTTON_ICON: f32 = 14.0;
-const TITLE_BUTTON_GAP: f32 = 2.0;
-const TITLE_BUTTON_MARGIN: f32 = 4.0;
-
-/// Space on each side of the title of an [`Accordion`] \[px\].
-const TITLE_MARGIN: f32 = 10.0;
 
 
 
@@ -47,12 +42,6 @@ pub struct Tabs<'a, T: PartialEq + Clone> {
 
 
 impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
-  /// Thickness of the underline \[px\].
-  const UNDERLINE: f32 = 2.0;
-  /// Horizontal space around each tab label \[px\].
-  const PADDING: f32 = 10.0;
-
-
   /// `options` pairs each value with its label; a label may start with an icon.
   pub fn new(value: &'a mut T, options: &'a [(T, &'a str)]) -> Self {
     Tabs {
@@ -87,9 +76,9 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
 impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
   fn ui(self, ui: &mut Ui) -> Response {
     let colors = palette(ui);
-    let font = egui::FontId::proportional(14.0);
+    let font = egui::FontId::proportional(TEXT_SIZE_LABEL);
 
-    let mut widths: Vec<f32> = self.options.iter().map(|(_, label)| ui.painter().layout_no_wrap(label.to_string(), font.clone(), colors.text).size().x + (2.0 * Self::PADDING)).collect();
+    let mut widths: Vec<f32> = self.options.iter().map(|(_, label)| ui.painter().layout_no_wrap(label.to_string(), font.clone(), colors.text).size().x + (2.0 * TAB_PADDING)).collect();
     if self.full_width {
       widths = share_width(&widths, ui.available_width());
     }
@@ -101,25 +90,25 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
       for ((option, label), width) in self.options.iter().zip(widths) {
         let selected = option == self.value;
         let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), colors.text);
-        let size = Vec2::new(width, galley.size().y + 12.0);
+        let size = Vec2::new(width, galley.size().y + TAB_VERTICAL_PADDING);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
 
         // Hovered tabs get a light accent wash, so the one under the mouse stands out.
         if response.hovered() && !selected {
           let theme = Theme::get(ui.ctx());
           let hover = egui::CornerRadius { nw: theme.radius_small, ne: theme.radius_small, sw: 0, se: 0 };
-          ui.painter().rect_filled(rect, hover, tint(colors.accent, theme.accent_tint * 2.0));
+          ui.painter().rect_filled(rect, hover, hover_wash(&colors, &theme));
         }
         let color = if selected || response.hovered() {
           colors.text_strong
         } else {
           colors.text
         };
-        let text_pos = rect.center() - (galley.size() / 2.0) - Vec2::new(0.0, Self::UNDERLINE / 2.0);
+        let text_pos = rect.center() - (galley.size() / 2.0) - Vec2::new(0.0, TAB_UNDERLINE / 2.0);
         ui.painter().galley(text_pos, galley, color);
 
         if selected {
-          let line = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - Self::UNDERLINE), rect.max);
+          let line = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - TAB_UNDERLINE), rect.max);
           ui.painter().rect_filled(line, 0.0, colors.accent);
         }
         if response.clicked() && !selected {
@@ -133,7 +122,7 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
 
     // Thin line under the whole row, so the tabs sit on a baseline.
     let rect = row.response.rect;
-    ui.painter().hline(rect.left()..=ui.max_rect().right(), rect.bottom(), Stroke::new(1.0, colors.border));
+    ui.painter().hline(rect.left()..=ui.max_rect().right(), rect.bottom(), Stroke::new(BORDER_WIDTH, colors.border));
 
     let mut response = row.response;
     if row.inner {
@@ -154,13 +143,6 @@ pub struct Segmented<'a, T: PartialEq + Clone> {
 
 
 impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
-  /// Space between a segment's edges and its label, and segment height \[px\].
-  const PADDING: f32 = 12.0;
-  const HEIGHT: f32 = 24.0;
-  /// Space between segments \[px\].
-  const GAP: f32 = 2.0;
-
-
   pub fn new(value: &'a mut T, options: &'a [(T, &'a str)]) -> Self {
     Segmented {
       value,
@@ -200,20 +182,20 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
 
     let mut response = egui::Frame::new()
       .fill(colors.surface)
-      .stroke(Stroke::new(1.0, colors.border))
+      .stroke(Stroke::new(BORDER_WIDTH, colors.border))
       .corner_radius(theme.radius_small)
-      .inner_margin(egui::Margin::same(2))
+      .inner_margin(egui::Margin::same(SEGMENTED_MARGIN))
       .show(ui, |ui| {
         ui.horizontal(|ui| {
-          ui.spacing_mut().item_spacing.x = Self::GAP;
+          ui.spacing_mut().item_spacing.x = SEGMENTED_GAP;
           let font = egui::TextStyle::Button.resolve(ui.style());
           let mut widths: Vec<f32> = self.options.iter().map(|(_, label)| {
             let (icon, text) = icons::split_icon(label);
             let (_, width) = icons::label_layout(ui.painter(), icon.map(|icon| (icon, font.size)), text, &font, colors.text_strong);
-            width + (2.0 * Self::PADDING)
+            width + (2.0 * SEGMENTED_PADDING)
           }).collect();
           if fill {
-            let gaps = Self::GAP * self.options.len().saturating_sub(1) as f32;
+            let gaps = SEGMENTED_GAP * self.options.len().saturating_sub(1) as f32;
             widths = share_width(&widths, ui.available_width() - gaps);
           }
           for ((option, label), width) in self.options.iter().zip(widths) {
@@ -226,7 +208,7 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
             // A leading icon is centred by its shape and the text by its capitals (see icons::paint_label).
             let (icon, text) = icons::split_icon(label);
             let icon = icon.map(|icon| (icon, font.size));
-            let mut button = egui::Button::new("").min_size(Vec2::new(width, Self::HEIGHT)).frame_when_inactive(selected);
+            let mut button = egui::Button::new("").min_size(Vec2::new(width, SEGMENTED_HEIGHT)).frame_when_inactive(selected);
             if selected {
               button = button.fill(colors.accent);
             }
@@ -315,28 +297,27 @@ impl<'a> Accordion<'a> {
     let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, self.default_open);
 
     // ---------- HEADER ----------
-    let header_height = 30.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), header_height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ACCORDION_HEADER_HEIGHT), Sense::click());
     if response.clicked() {
       state.toggle(ui);
     }
     let fill = if response.hovered() {
-      tint(colors.accent, theme.accent_tint * 2.0)
+      hover_wash(&colors, &theme)
     } else {
       colors.surface
     };
-    ui.painter().rect(rect, theme.radius_small, fill, Stroke::new(1.0, colors.border), egui::StrokeKind::Inside);
+    ui.painter().rect(rect, theme.radius_small, fill, Stroke::new(BORDER_WIDTH, colors.border), egui::StrokeKind::Inside);
 
     // On top of the header, so a click on a button does not reach it. From right to left, so the last button added is at the edge.
-    let mut title_end = rect.right() - TITLE_MARGIN;
+    let mut title_end = rect.right() - ACCORDION_TITLE_MARGIN;
     if !self.title_buttons.is_empty() {
-      let area = rect.shrink2(Vec2::new(TITLE_BUTTON_MARGIN, 0.0));
+      let area = rect.shrink2(Vec2::new(ACCORDION_BUTTON_MARGIN, 0.0));
       let mut buttons = ui.new_child(egui::UiBuilder::new().id_salt(id.with("title_buttons")).max_rect(area).layout(egui::Layout::right_to_left(Align::Center)));
-      buttons.spacing_mut().item_spacing.x = TITLE_BUTTON_GAP;
+      buttons.spacing_mut().item_spacing.x = ACCORDION_BUTTON_GAP;
       for (button, clicked) in self.title_buttons.into_iter().rev() {
-        *clicked = buttons.add(button.size(TITLE_BUTTON_ICON)).clicked();
+        *clicked = buttons.add(button.size(ACCORDION_BUTTON_ICON)).clicked();
       }
-      title_end = buttons.min_rect().left() - TITLE_BUTTON_MARGIN;
+      title_end = buttons.min_rect().left() - ACCORDION_BUTTON_MARGIN;
     }
 
     let caret = if state.is_open() {
@@ -349,8 +330,8 @@ impl<'a> Accordion<'a> {
       None => format!("{caret}   {}", self.title),
     };
     // A title without enough room ends in "…".
-    let title_start = rect.left() + TITLE_MARGIN;
-    let mut title = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(14.0), colors.text_strong);
+    let title_start = rect.left() + ACCORDION_TITLE_MARGIN;
+    let mut title = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(TEXT_SIZE_LABEL), colors.text_strong);
     title.wrap = egui::text::TextWrapping::truncate_at_width((title_end - title_start).max(0.0));
     let title = ui.painter().layout_job(title);
     let title_rect = egui::Align2::LEFT_CENTER.anchor_size(egui::pos2(title_start, rect.center().y), title.size());
@@ -360,7 +341,7 @@ impl<'a> Accordion<'a> {
     // No margin on the right: what fills the width ends in line with the header.
     let body = state.show_body_unindented(ui, |ui| {
       egui::Frame::new()
-        .inner_margin(egui::Margin { left: 12, right: 0, top: 6, bottom: 8 })
+        .inner_margin(ACCORDION_BODY_MARGIN)
         .show(ui, add_body)
         .inner
     });
@@ -514,13 +495,6 @@ impl MenuItem {
 }
 
 
-impl MenuItem {
-  /// Space between the icon column and the text, and between the text and the shortcut \[px\].
-  const GAP: f32 = 8.0;
-  const SHORTCUT_GAP: f32 = 24.0;
-}
-
-
 impl Widget for MenuItem {
   /// Same row as the drop-down lists: padded, centred vertically, with an icon column kept even without an icon so texts line up.
   fn ui(self, ui: &mut Ui) -> Response {
@@ -535,8 +509,8 @@ impl Widget for MenuItem {
     let text = ui.painter().layout_no_wrap(self.text, font.clone(), color);
     let shortcut = self.shortcut.map(|shortcut| ui.painter().layout_no_wrap(shortcut, font, colors.text_weak));
 
-    let text_left = LIST_ROW_PADDING + theme.icon_size + Self::GAP;
-    let shortcut_width = shortcut.as_ref().map_or(0.0, |galley| Self::SHORTCUT_GAP + galley.size().x);
+    let text_left = LIST_ROW_PADDING + theme.icon_size + MENU_ITEM_GAP;
+    let shortcut_width = shortcut.as_ref().map_or(0.0, |galley| MENU_ITEM_SHORTCUT_GAP + galley.size().x);
     let width = ui.available_width().max(text_left + text.size().x + shortcut_width + LIST_ROW_PADDING);
     let sense = if self.enabled {
       Sense::click()
@@ -569,7 +543,7 @@ impl Widget for MenuItem {
 pub enum Logo {
   /// Rounded square in the accent colour with one or two letters: a stand-in until the app has its logo.
   Placeholder(String),
-  /// Image, drawn with the placeholder's rounded corners. A texture loaded once needs nothing else: `Logo::Image(egui::ImageSource::Texture(egui::load::SizedTexture::from_handle(&texture)))` (see the gallery). Files (`egui::include_image!("../assets/logo.png")`, paths, URIs) need egui's image loaders: add `egui_extras` with its `image` feature (`svg` for SVG files) and call `egui_extras::install_image_loaders(&ctx)` once.
+  /// Image, drawn with the placeholder's rounded corners. A texture loaded once needs nothing else: `Logo::Image(egui::ImageSource::Texture(egui::load::SizedTexture::from_handle(&texture)))`. For a PNG file, [`Logo::png`] needs nothing else either. Other files (`egui::include_image!("../assets/logo.png")`, paths, URIs) need egui's image loaders: add `egui_extras` with its `image` feature (`svg` for SVG files) and call `egui_extras::install_image_loaders(&ctx)` once.
   Image(egui::ImageSource<'static>),
   /// Bytes of a PNG file, e.g. from `include_bytes!`: see [`Logo::png`].
   Png(&'static [u8]),
@@ -578,7 +552,7 @@ pub enum Logo {
 
 impl Logo {
   /// Side of the logo square \[px\].
-  pub const SIZE: f32 = 28.0;
+  pub const SIZE: f32 = LOGO_SIZE;
 
 
   /// Placeholder with `letters` (keep it to one or two).
@@ -614,12 +588,12 @@ impl Logo {
   fn paint(&self, ui: &Ui, center: egui::Pos2) {
     let colors = palette(ui);
     let rect = egui::Rect::from_center_size(center, Vec2::splat(Self::SIZE));
-    let radius = Theme::get(ui.ctx()).radius_small + 2;
+    let radius = Theme::get(ui.ctx()).radius_small + LOGO_RADIUS_EXTRA;
 
     match self {
       Logo::Placeholder(letters) => {
         ui.painter().rect_filled(rect, radius, colors.accent);
-        ui.painter().text(center, egui::Align2::CENTER_CENTER, letters, egui::FontId::proportional(15.0), colors.on_accent);
+        ui.painter().text(center, egui::Align2::CENTER_CENTER, letters, egui::FontId::proportional(LOGO_TEXT_SIZE), colors.on_accent);
       }
       Logo::Image(source) => {
         egui::Image::new(source.clone()).fit_to_exact_size(rect.size()).corner_radius(radius).paint_at(ui, rect);
@@ -646,17 +620,13 @@ pub struct Sidebar {
 
 impl Sidebar {
   /// Width of a collapsed (icons only) sidebar \[px\].
-  pub const COLLAPSED_WIDTH: f32 = 52.0;
-  /// Space between the sidebar edges and its items \[px\].
-  const MARGIN: i8 = 6;
-  /// Space above the first item and below the last one \[px\].
-  const MARGIN_VERTICAL: i8 = 8;
+  pub const COLLAPSED_WIDTH: f32 = SIDEBAR_COLLAPSED_WIDTH;
 
 
   pub fn new(id_salt: impl egui::AsIdSalt) -> Self {
     Sidebar {
       id: egui::IdSalt::new(id_salt),
-      width: 200.0,
+      width: SIDEBAR_WIDTH,
       collapsed: false,
       logo: None,
     }
@@ -695,18 +665,18 @@ impl Sidebar {
     egui::Panel::left(self.id)
       .exact_size(width)
       .resizable(false)
-      .frame(egui::Frame::new().fill(palette(ui).chrome).inner_margin(egui::Margin::symmetric(Self::MARGIN, Self::MARGIN_VERTICAL)))
+      .frame(egui::Frame::new().fill(palette(ui).chrome).inner_margin(egui::Margin::symmetric(SIDEBAR_MARGIN, SIDEBAR_MARGIN_VERTICAL)))
       .show(ui, |ui| {
         if let Some(logo) = &self.logo {
-          let row_height = crate::Decorations::TOP_INSET - Self::MARGIN_VERTICAL as f32;
+          let row_height = WINDOW_TOP_INSET - SIDEBAR_MARGIN_VERTICAL as f32;
           let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_height), Sense::hover());
           // Same column as the item icons, and as far from the top edge as from the left edge.
-          let side_gap = Self::MARGIN as f32 + ((SidebarItem::ICON_COLUMN - Logo::SIZE) / 2.0);
-          let center = egui::pos2(row.left() + (SidebarItem::ICON_COLUMN / 2.0), (row.top() - Self::MARGIN_VERTICAL as f32) + side_gap + (Logo::SIZE / 2.0));
+          let side_gap = SIDEBAR_MARGIN as f32 + ((SIDEBAR_ITEM_ICON_COLUMN - LOGO_SIZE) / 2.0);
+          let center = egui::pos2(row.left() + (SIDEBAR_ITEM_ICON_COLUMN / 2.0), (row.top() - SIDEBAR_MARGIN_VERTICAL as f32) + side_gap + (LOGO_SIZE / 2.0));
           logo.paint(ui, center);
         }
 
-        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.spacing_mut().item_spacing.y = SIDEBAR_ITEM_GAP;
         add_contents(ui)
       })
   }
@@ -726,7 +696,7 @@ impl Sidebar {
   pub fn toggle(ui: &mut Ui, collapsed: &mut bool) -> Response {
     let colors = palette(ui);
     let bar = ui.max_rect();
-    let left = bar.left() - crate::bars::StatusBar::MARGIN as f32;
+    let left = bar.left() - BAR_MARGIN as f32;
     let cell = egui::Rect::from_min_max(egui::pos2(left, bar.top()), egui::pos2(left + Self::COLLAPSED_WIDTH, bar.bottom()));
 
     let (icon, tooltip) = if *collapsed {
@@ -734,15 +704,15 @@ impl Sidebar {
     } else {
       (SIDEBAR, "Collapse the sidebar")
     };
-    let size = Vec2::new(Theme::get(ui.ctx()).icon_size + 12.0, Theme::get(ui.ctx()).icon_size + 8.0);
+    let size = icon_button_size(Theme::get(ui.ctx()).icon_size);
     let response = ui.put(egui::Rect::from_center_size(cell.center(), size), IconButton::new(icon).tooltip(tooltip));
     if response.clicked() {
       *collapsed = !*collapsed;
     }
 
     // Divider in line with the sidebar's right edge, the full height of the bar.
-    ui.painter().vline(cell.right(), bar.y_range(), Stroke::new(1.0, colors.border));
-    let gap = (cell.right() + 8.0) - ui.cursor().left();
+    ui.painter().vline(cell.right(), bar.y_range(), Stroke::new(BORDER_WIDTH, colors.border));
+    let gap = (cell.right() + SIDEBAR_TOGGLE_GAP) - ui.cursor().left();
     if gap > 0.0 {
       ui.add_space(gap);
     }
@@ -762,16 +732,6 @@ pub struct SidebarItem {
 
 
 impl SidebarItem {
-  /// Below this available width the label is hidden \[px\].
-  const ICON_ONLY_WIDTH: f32 = 80.0;
-  /// Height of an item \[px\].
-  const HEIGHT: f32 = 34.0;
-  /// Width of the icon column: the inside of a collapsed sidebar, so the icon does not move when it opens \[px\].
-  const ICON_COLUMN: f32 = Sidebar::COLLAPSED_WIDTH - (2.0 * Sidebar::MARGIN as f32);
-  /// Icon size relative to the theme's icon size.
-  const ICON_SCALE: f32 = 1.2;
-
-
   pub fn new(icon: &'static str, text: impl Into<String>) -> Self {
     SidebarItem {
       icon,
@@ -792,26 +752,20 @@ impl Widget for SidebarItem {
   fn ui(self, ui: &mut Ui) -> Response {
     let colors = palette(ui);
     let theme = Theme::get(ui.ctx());
-    let icon_only = ui.available_width() < Self::ICON_ONLY_WIDTH;
+    let icon_only = ui.available_width() < SIDEBAR_ITEM_ICON_ONLY_WIDTH;
 
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), Self::HEIGHT), Sense::click());
-    let (fill, color) = if self.selected {
-      (colors.accent, colors.on_accent)
-    } else if response.hovered() {
-      (ui.visuals().widgets.hovered.weak_bg_fill, colors.text_strong)
-    } else {
-      (egui::Color32::TRANSPARENT, colors.text)
-    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), SIDEBAR_ITEM_HEIGHT), Sense::click());
+    let (fill, color) = item_colors(ui, &colors, self.selected, response.hovered());
     ui.painter().rect_filled(rect, theme.radius_small, fill);
 
-    let icon_center = egui::pos2(rect.left() + (Self::ICON_COLUMN / 2.0), rect.center().y);
-    crate::icons::paint(ui.painter(), icon_center, self.icon, theme.icon_size * Self::ICON_SCALE, color);
+    let icon_center = egui::pos2(rect.left() + (SIDEBAR_ITEM_ICON_COLUMN / 2.0), rect.center().y);
+    crate::icons::paint(ui.painter(), icon_center, self.icon, theme.icon_size * SIDEBAR_ITEM_ICON_SCALE, color);
 
     if icon_only {
       return response.on_hover_text(self.text);
     }
-    let label = ui.painter().layout_no_wrap(self.text, egui::FontId::proportional(14.0), color);
-    let label_pos = egui::pos2(rect.left() + Self::ICON_COLUMN, rect.center().y - (label.size().y / 2.0));
+    let label = ui.painter().layout_no_wrap(self.text, egui::FontId::proportional(TEXT_SIZE_LABEL), color);
+    let label_pos = egui::pos2(rect.left() + SIDEBAR_ITEM_ICON_COLUMN, rect.center().y - (label.size().y / 2.0));
     ui.painter().with_clip_rect(rect).galley(label_pos, label, color);
 
     response

@@ -12,29 +12,12 @@ use crate::buttons::IconButton;
 use crate::files::{FileDialogs, FileRequest, pdf_from_image};
 use crate::icons::{FILE_PDF, INFO};
 use crate::theme::{Theme, palette};
+use crate::utils::constants::{
+  BORDER_WIDTH, OVERLAY_BOLD_OFFSET, OVERLAY_BOX_PADDING, OVERLAY_CORNER_BUTTON, OVERLAY_CORNER_GAP, OVERLAY_CORNER_MARGIN, OVERLAY_EXPORT_NOTE_DURATION, OVERLAY_HELP_EXPORT,
+  OVERLAY_HOVER_OFFSET, OVERLAY_PDF_POINTS_PER_POINT, VALUE_DIGITS_AFTER_FIRST, VALUE_MAX_DECIMALS,
+};
 
 
-
-
-
-// ==================== CONSTANTS ====================
-/// Size of the corner buttons, the gap between them and their distance from the view's corners \[px\].
-pub(crate) const CORNER_BUTTON: Vec2 = Vec2::new(28.0, 24.0);
-pub(crate) const CORNER_GAP: f32 = 2.0;
-pub(crate) const CORNER_MARGIN: f32 = 6.0;
-
-/// Inner padding of the hover and help boxes, distance of the hover box from the pointer \[px\].
-const BOX_PADDING: f32 = 8.0;
-const HOVER_OFFSET: f32 = 14.0;
-
-/// Size of a view on the PDF page per screen point: 0.75 pt, so it prints at the size it has on a 96 DPI screen.
-const PDF_POINTS_PER_POINT: f32 = 0.75;
-
-/// How long the "saved" note stays after a PDF export \[s\].
-const EXPORT_NOTE_DURATION: f64 = 3.0;
-
-/// Line the help box adds for the PDF button.
-const HELP_EXPORT: (&str, &str) = ("PDF", "save the view as it is now");
 
 
 
@@ -44,7 +27,7 @@ pub(crate) fn format_value(value: f64) -> String {
   if value == 0.0 || !value.is_finite() {
     return format!("{value}");
   }
-  let decimals = (3.0 - value.abs().log10().floor()).clamp(0.0, 6.0) as usize;
+  let decimals = (VALUE_DIGITS_AFTER_FIRST - value.abs().log10().floor()).clamp(0.0, VALUE_MAX_DECIMALS) as usize;
   format!("{value:.decimals$}")
 }
 
@@ -53,23 +36,23 @@ pub(crate) fn format_value(value: f64) -> String {
 pub(crate) fn paint_box(ui: &Ui, painter: &Painter, rect: Rect, title: Option<&str>, lines: &[(String, String)]) {
   let colors = palette(ui);
   let font = TextStyle::Body.resolve(ui.style());
-  painter.rect(rect, Theme::get(ui.ctx()).radius_small, colors.surface, Stroke::new(1.0, colors.border), StrokeKind::Inside);
+  painter.rect(rect, Theme::get(ui.ctx()).radius_small, colors.surface, Stroke::new(BORDER_WIDTH, colors.border), StrokeKind::Inside);
 
-  let mut top = rect.top() + BOX_PADDING;
+  let mut top = rect.top() + OVERLAY_BOX_PADDING;
   if let Some(title) = title {
     let galley = painter.layout_no_wrap(title.to_owned(), font.clone(), colors.text_strong);
-    let position = Pos2::new(rect.left() + BOX_PADDING, top);
+    let position = Pos2::new(rect.left() + OVERLAY_BOX_PADDING, top);
     top += galley.size().y;
     painter.galley(position, galley.clone(), colors.text_strong);
-    painter.galley(position + Vec2::new(0.5, 0.0), galley, colors.text_strong);
+    painter.galley(position + Vec2::new(OVERLAY_BOLD_OFFSET, 0.0), galley, colors.text_strong);
   }
   let key_width = lines.iter().map(|(key, _)| painter.layout_no_wrap(key.clone(), font.clone(), colors.text).size().x).fold(0.0, f32::max);
   for (key, value) in lines {
     let key = painter.layout_no_wrap(key.clone(), font.clone(), colors.text_weak);
     let value = painter.layout_no_wrap(value.clone(), font.clone(), colors.text_strong);
     let height = key.size().y;
-    painter.galley(Pos2::new(rect.left() + BOX_PADDING, top), key, colors.text_weak);
-    painter.galley(Pos2::new(rect.left() + BOX_PADDING + key_width + BOX_PADDING, top), value, colors.text_strong);
+    painter.galley(Pos2::new(rect.left() + OVERLAY_BOX_PADDING, top), key, colors.text_weak);
+    painter.galley(Pos2::new(rect.left() + OVERLAY_BOX_PADDING + key_width + OVERLAY_BOX_PADDING, top), value, colors.text_strong);
     top += height;
   }
 }
@@ -85,19 +68,21 @@ pub(crate) fn box_size(ui: &Ui, title: Option<&str>, lines: &[(String, String)])
   let title_size = title.map_or(Vec2::ZERO, measure);
   let line_height = measure("H").y;
 
-  Vec2::new(title_size.x.max(key_width + BOX_PADDING + value_width) + 0.5, title_size.y + (lines.len() as f32 * line_height)) + Vec2::splat(2.0 * BOX_PADDING)
+  let width = title_size.x.max(key_width + OVERLAY_BOX_PADDING + value_width) + OVERLAY_BOLD_OFFSET;
+  let height = title_size.y + (lines.len() as f32 * line_height);
+  Vec2::new(width, height) + Vec2::splat(2.0 * OVERLAY_BOX_PADDING)
 }
 
 
 /// Hover box below right of `pointer`, flipped to the other side near the edges of `area` and clipped to it.
 pub(crate) fn hover_box(ui: &Ui, area: Rect, pointer: Pos2, title: Option<&str>, lines: &[(String, String)]) {
   let size = box_size(ui, title, lines);
-  let mut rect = Rect::from_min_size(pointer + Vec2::splat(HOVER_OFFSET), size);
+  let mut rect = Rect::from_min_size(pointer + Vec2::splat(OVERLAY_HOVER_OFFSET), size);
   if rect.right() > area.right() {
-    rect = rect.translate(Vec2::new(-(size.x + (2.0 * HOVER_OFFSET)), 0.0));
+    rect = rect.translate(Vec2::new(-(size.x + (2.0 * OVERLAY_HOVER_OFFSET)), 0.0));
   }
   if rect.bottom() > area.bottom() {
-    rect = rect.translate(Vec2::new(0.0, -(size.y + (2.0 * HOVER_OFFSET))));
+    rect = rect.translate(Vec2::new(0.0, -(size.y + (2.0 * OVERLAY_HOVER_OFFSET))));
   }
   paint_box(ui, &ui.painter_at(area), rect, title, lines);
 }
@@ -105,8 +90,8 @@ pub(crate) fn hover_box(ui: &Ui, area: Rect, pointer: Pos2, title: Option<&str>,
 
 /// Buttons in the bottom-right corner of a view at `area`, from the corner: ⓘ when there is `help` (the controls it lists), then PDF when there is an `export` (it saves the `capture` rectangle as it is on screen). Shown only while `visible`; the note after an export always. "Ctrl" and "Alt" in the help read "Cmd" and "Option" on macOS.
 pub(crate) fn corner_buttons(ui: &mut Ui, id: Id, area: Rect, visible: bool, help: Option<&[(&str, &str)]>, export: Option<&mut PdfExport>, capture: Rect) {
-  let mut slot = Rect::from_min_size(area.right_bottom() - CORNER_BUTTON - Vec2::splat(CORNER_MARGIN), CORNER_BUTTON);
-  let note_bottom = slot.top() - CORNER_MARGIN;
+  let mut slot = Rect::from_min_size(area.right_bottom() - OVERLAY_CORNER_BUTTON - Vec2::splat(OVERLAY_CORNER_MARGIN), OVERLAY_CORNER_BUTTON);
+  let note_bottom = slot.top() - OVERLAY_CORNER_MARGIN;
 
   if let Some(help) = help
     && visible
@@ -119,17 +104,23 @@ pub(crate) fn corner_buttons(ui: &mut Ui, id: Id, area: Rect, visible: bool, hel
     }
     if open {
       let mac = ui.ctx().os() == egui::os::OperatingSystem::Mac;
-      let key = |key: &str| if mac { key.replace("Ctrl", "Cmd").replace("Alt", "Option") } else { key.to_owned() };
-      let pdf = export.is_some().then_some(HELP_EXPORT);
+      let key = |key: &str| {
+        if mac {
+          key.replace("Ctrl", "Cmd").replace("Alt", "Option")
+        } else {
+          key.to_owned()
+        }
+      };
+      let pdf = export.is_some().then_some(OVERLAY_HELP_EXPORT);
       let lines: Vec<(String, String)> = help.iter().copied().chain(pdf).map(|(name, action)| (key(name), action.to_owned())).collect();
       // Above the button, over whatever is there (the list can be taller than the view), kept on screen.
       let size = box_size(ui, Some("Controls"), &lines);
       let screen = ui.ctx().content_rect();
-      let top = (slot.top() - size.y - CORNER_MARGIN).max(screen.top() + CORNER_MARGIN);
+      let top = (slot.top() - size.y - OVERLAY_CORNER_MARGIN).max(screen.top() + OVERLAY_CORNER_MARGIN);
       let painter = ui.ctx().layer_painter(LayerId::new(Order::Foreground, open_id));
       paint_box(ui, &painter, Rect::from_min_size(Pos2::new(slot.right() - size.x, top), size), Some("Controls"), &lines);
     }
-    slot = slot.translate(Vec2::new(-(CORNER_BUTTON.x + CORNER_GAP), 0.0));
+    slot = slot.translate(Vec2::new(-(OVERLAY_CORNER_BUTTON.x + OVERLAY_CORNER_GAP), 0.0));
   }
 
   let Some(export) = export else {
@@ -140,7 +131,8 @@ pub(crate) fn corner_buttons(ui: &mut Ui, id: Id, area: Rect, visible: bool, hel
     if ui.put(slot, IconButton::new(FILE_PDF).selected(busy).tooltip("Save as it is now (PDF)")).clicked() && !busy {
       export.capturing = true;
       export.area = capture;
-      let (screenshot, ctx) = (export.screenshot.clone(), ui.ctx().clone());
+      let screenshot = export.screenshot.clone();
+      let ctx = ui.ctx().clone();
       ui.ctx().request_screenshot(move |image| {
         *screenshot.lock() = Some(image);
         ctx.request_repaint();
@@ -149,10 +141,10 @@ pub(crate) fn corner_buttons(ui: &mut Ui, id: Id, area: Rect, visible: bool, hel
     }
   }
   if let Some((note, since)) = &export.note {
-    if (ui.input(|input| input.time) - since) < EXPORT_NOTE_DURATION {
+    if (ui.input(|input| input.time) - since) < OVERLAY_EXPORT_NOTE_DURATION {
       let lines = [(String::new(), note.clone())];
       let size = box_size(ui, None, &lines);
-      paint_box(ui, &ui.painter_at(area), Rect::from_min_size(Pos2::new(area.right() - CORNER_MARGIN - size.x, note_bottom - size.y), size), None, &lines);
+      paint_box(ui, &ui.painter_at(area), Rect::from_min_size(Pos2::new(area.right() - OVERLAY_CORNER_MARGIN - size.x, note_bottom - size.y), size), None, &lines);
     } else {
       export.note = None;
     }
@@ -209,14 +201,18 @@ impl PdfExport {
         continue;
       };
       // Linux dialogs keep the name as typed: add the extension when it is missing.
-      let path = if path.extension().is_none() { path.with_extension("pdf") } else { path.clone() };
-      let page = export.area.size() * PDF_POINTS_PER_POINT;
+      let path = if path.extension().is_none() {
+        path.with_extension("pdf")
+      } else {
+        path.clone()
+      };
+      let page = export.area.size() * OVERLAY_PDF_POINTS_PER_POINT;
       let note = match pdf_from_image(&picture, page).and_then(|pdf| std::fs::write(&path, pdf)) {
         Ok(()) => format!("Saved {}", path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())),
         Err(error) => format!("PDF not saved: {error}"),
       };
       export.note = Some((note, ctx.input(|input| input.time)));
-      ctx.request_repaint_after(std::time::Duration::from_secs_f64(EXPORT_NOTE_DURATION));
+      ctx.request_repaint_after(std::time::Duration::from_secs_f64(OVERLAY_EXPORT_NOTE_DURATION));
     }
     export
   }

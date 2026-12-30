@@ -13,6 +13,10 @@ use egui::{Rect, Response, RichText, Sense, Stroke, Ui, Vec2, Widget};
 
 use crate::icons::{self, CHECK_CIRCLE, INFO, WARNING, X, X_CIRCLE};
 use crate::theme::{Theme, Tone, palette, tint};
+use crate::utils::constants::{
+  ALERT_EDGE, ALERT_ICON_GAP, ALERT_MARGIN, BORDER_WIDTH, FRACTION_TO_PERCENT, MARKER_DOT_RADIUS, MARKER_DOT_SPACE, MARKER_DOT_X, MARKER_FILL_ALPHA, MARKER_PADDING, MARKER_STROKE_ALPHA,
+  MARKER_TEXT_SIZE, PROGRESS_BLOCK_FRACTION, PROGRESS_HEIGHT, PROGRESS_SWEEP_PERIOD, PROGRESS_TRACK_ALPHA, SPINNER_SIZE, TEXT_SIZE_SMALL,
+};
 
 
 
@@ -43,10 +47,6 @@ pub struct Alert {
 
 
 impl Alert {
-  /// Width of the coloured edge \[px\].
-  const EDGE: f32 = 3.0;
-
-
   pub fn new(tone: Tone, text: impl Into<String>) -> Self {
     Alert {
       tone,
@@ -81,12 +81,12 @@ impl Alert {
     let frame = egui::Frame::new()
       .fill(tint(color, theme.accent_tint))
       .corner_radius(theme.radius_small)
-      .inner_margin(egui::Margin { left: 12, right: 10, top: 8, bottom: 8 })
+      .inner_margin(ALERT_MARGIN)
       .show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_top(|ui| {
           // Reserve the icon column, lay out the text, then centre the icon on the first line.
-          let (column, _) = ui.allocate_exact_size(Vec2::new(theme.icon_size + 2.0, 1.0), Sense::hover());
+          let (column, _) = ui.allocate_exact_size(Vec2::new(theme.icon_size + ALERT_ICON_GAP, 1.0), Sense::hover());
           let first_line = ui.vertical(|ui| {
             let first = match &self.title {
               Some(title) => ui.label(RichText::new(title).strong().color(colors.text_strong)),
@@ -111,7 +111,7 @@ impl Alert {
       });
 
     let rect = frame.response.rect;
-    let edge = Rect::from_min_max(rect.min, egui::pos2(rect.left() + Self::EDGE, rect.bottom()));
+    let edge = Rect::from_min_max(rect.min, egui::pos2(rect.left() + ALERT_EDGE, rect.bottom()));
     ui.painter().rect_filled(edge, egui::CornerRadius { nw: theme.radius_small, sw: theme.radius_small, ne: 0, se: 0 }, color);
 
     closed
@@ -156,24 +156,25 @@ impl Widget for Marker {
   fn ui(self, ui: &mut Ui) -> Response {
     let colors = palette(ui);
     let color = colors.tone(self.tone);
-    let font = egui::FontId::proportional(11.5);
+    let font = egui::FontId::proportional(MARKER_TEXT_SIZE);
     let galley = ui.painter().layout_no_wrap(self.text, font.clone(), colors.text_strong);
 
     let dot_space = if self.dot {
-      12.0
+      MARKER_DOT_SPACE
     } else {
       0.0
     };
-    let size = Vec2::new(galley.size().x + dot_space + 16.0, galley.size().y + 6.0);
+    let size = galley.size() + Vec2::new(dot_space, 0.0) + (2.0 * MARKER_PADDING);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
 
     let painter = ui.painter();
-    painter.rect(rect, Theme::get(ui.ctx()).radius_small, tint(color, 0.15), Stroke::new(1.0, tint(color, 0.6)), egui::StrokeKind::Inside);
+    let stroke = Stroke::new(BORDER_WIDTH, tint(color, MARKER_STROKE_ALPHA));
+    painter.rect(rect, Theme::get(ui.ctx()).radius_small, tint(color, MARKER_FILL_ALPHA), stroke, egui::StrokeKind::Inside);
     if self.dot {
-      painter.circle_filled(egui::pos2(rect.left() + 11.0, rect.center().y), 3.5, color);
+      painter.circle_filled(egui::pos2(rect.left() + MARKER_DOT_X, rect.center().y), MARKER_DOT_RADIUS, color);
     }
     // Centred by the capitals, like the buttons' text (see `icons::cap_middle`).
-    let text_pos = egui::pos2(rect.left() + 8.0 + dot_space, rect.center().y - icons::cap_middle(painter, &font));
+    let text_pos = egui::pos2(rect.left() + MARKER_PADDING.x + dot_space, rect.center().y - icons::cap_middle(painter, &font));
     painter.galley(text_pos, galley, colors.text_strong);
 
     response
@@ -198,7 +199,7 @@ impl Progress {
       fraction: Some((fraction.to_f64() as f32).clamp(0.0, 1.0)),
       label: None,
       tone: Tone::Accent,
-      height: 8.0,
+      height: PROGRESS_HEIGHT,
     }
   }
 
@@ -244,7 +245,7 @@ impl Widget for Progress {
           ui.label(label);
           if let Some(fraction) = self.fraction {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-              ui.weak(format!("{:.0} %", fraction * 100.0));
+              ui.weak(format!("{:.0} %", fraction * FRACTION_TO_PERCENT));
             });
           }
         });
@@ -253,14 +254,14 @@ impl Widget for Progress {
       let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
       let radius = self.height / 2.0;
       let painter = ui.painter();
-      painter.rect_filled(rect, radius, tint(colors.border, 0.5));
+      painter.rect_filled(rect, radius, tint(colors.border, PROGRESS_TRACK_ALPHA));
 
       let filled = match self.fraction {
         Some(fraction) => Rect::from_min_size(rect.min, Vec2::new(rect.width() * fraction, rect.height())),
         None => {
-          // A block a third of the bar wide, sweeping across once per second.
-          let phase = (ui.input(|input| input.time) % 1.0) as f32;
-          let block = rect.width() / 3.0;
+          // A block a fraction of the bar wide, sweeping across once per period.
+          let phase = ((ui.input(|input| input.time) % PROGRESS_SWEEP_PERIOD) / PROGRESS_SWEEP_PERIOD) as f32;
+          let block = rect.width() * PROGRESS_BLOCK_FRACTION;
           let left = rect.left() - block + ((rect.width() + block) * phase);
           ui.ctx().request_repaint();
           Rect::from_min_max(egui::pos2(left.max(rect.left()), rect.top()), egui::pos2((left + block).min(rect.right()), rect.bottom()))
@@ -288,7 +289,7 @@ pub struct Spinner {
 impl Spinner {
   pub fn new() -> Self {
     Spinner {
-      size: 16.0,
+      size: SPINNER_SIZE,
       label: None,
     }
   }
@@ -372,7 +373,7 @@ impl RichTooltip {
       ui.horizontal(|ui| {
         ui.label(RichText::new(&self.title).strong().color(colors.text_strong));
         if let Some(shortcut) = &self.shortcut {
-          ui.label(RichText::new(shortcut).monospace().size(11.0).color(colors.text_weak));
+          ui.label(RichText::new(shortcut).monospace().size(TEXT_SIZE_SMALL).color(colors.text_weak));
         }
       });
       if let Some(body) = &self.body {

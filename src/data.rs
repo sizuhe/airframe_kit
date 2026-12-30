@@ -14,6 +14,10 @@ use egui::{Response, RichText, Sense, Stroke, Ui, Vec2};
 
 use crate::icons::{FILE, FILE_CODE, FILE_CSV, FILE_IMAGE, FILE_PDF, FILE_TEXT, FILE_ZIP, X};
 use crate::theme::{Theme, palette};
+use crate::utils::constants::{
+  ATTACHMENT_ICON_GAP, ATTACHMENT_ICON_SCALE, ATTACHMENT_PADDING, ATTACHMENT_REMOVE_OFFSET, ATTACHMENT_REMOVE_SIZE, ATTACHMENT_REMOVE_WIDTH, ATTACHMENT_TEXT_SIZE, BORDER_WIDTH,
+  BYTES_PER_BINARY_UNIT, DATA_TABLE_SPACING, FILE_SIZE_UNITS, TEXT_SIZE_SMALL,
+};
 
 
 
@@ -38,19 +42,18 @@ fn file_icon(name: &str) -> &'static str {
 
 /// Size in bytes as text with a binary unit (B, KiB, MiB, GiB).
 fn format_size(bytes: u64) -> String {
-  const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
   let mut size = bytes as f64;
   let mut unit = 0;
 
-  while size >= 1024.0 && unit < UNITS.len() - 1 {
-    size /= 1024.0;
+  while size >= BYTES_PER_BINARY_UNIT && unit < FILE_SIZE_UNITS.len() - 1 {
+    size /= BYTES_PER_BINARY_UNIT;
     unit += 1;
   }
 
   if unit == 0 {
-    format!("{bytes} B")
+    format!("{bytes} {}", FILE_SIZE_UNITS[0])
   } else {
-    format!("{size:.1} {}", UNITS[unit])
+    format!("{size:.1} {}", FILE_SIZE_UNITS[unit])
   }
 }
 
@@ -101,7 +104,7 @@ impl DataTable {
   pub fn show(self, ui: &mut Ui) -> Response {
     egui::Grid::new(self.id)
       .striped(self.striped)
-      .spacing([24.0, 4.0])
+      .spacing(DATA_TABLE_SPACING)
       .show(ui, |ui| {
         if !self.header.is_empty() {
           for title in &self.header {
@@ -172,18 +175,18 @@ impl Attachment {
     let painter = ui.painter();
 
     // Measure first and allocate the exact size, so attachments wrap in `horizontal_wrapped` like any widget.
-    let icon = painter.layout_no_wrap(file_icon(&self.name).to_string(), egui::FontId::proportional(theme.icon_size * 1.3), colors.accent);
-    let name = painter.layout_no_wrap(self.name.clone(), egui::FontId::proportional(13.0), colors.text_strong);
-    let size = self.size.map(|bytes| painter.layout_no_wrap(format_size(bytes), egui::FontId::proportional(11.0), colors.text_weak));
+    let icon = painter.layout_no_wrap(file_icon(&self.name).to_string(), egui::FontId::proportional(theme.icon_size * ATTACHMENT_ICON_SCALE), colors.accent);
+    let name = painter.layout_no_wrap(self.name.clone(), egui::FontId::proportional(ATTACHMENT_TEXT_SIZE), colors.text_strong);
+    let size = self.size.map(|bytes| painter.layout_no_wrap(format_size(bytes), egui::FontId::proportional(TEXT_SIZE_SMALL), colors.text_weak));
     let text_width = name.size().x.max(size.as_ref().map_or(0.0, |size| size.size().x));
     let text_height = name.size().y + size.as_ref().map_or(0.0, |size| size.size().y);
     let remove_width = if self.removable {
-      22.0
+      ATTACHMENT_REMOVE_WIDTH
     } else {
       0.0
     };
-    let padding = Vec2::new(8.0, 5.0);
-    let chip_size = Vec2::new(padding.x + icon.size().x + 8.0 + text_width + remove_width + padding.x, (2.0 * padding.y) + text_height.max(icon.size().y));
+    let padding = ATTACHMENT_PADDING;
+    let chip_size = Vec2::new(padding.x + icon.size().x + ATTACHMENT_ICON_GAP + text_width + remove_width + padding.x, (2.0 * padding.y) + text_height.max(icon.size().y));
 
     let (rect, open) = ui.allocate_exact_size(chip_size, Sense::click());
     let painter = ui.painter();
@@ -192,10 +195,10 @@ impl Attachment {
     } else {
       colors.surface
     };
-    painter.rect(rect, theme.radius_small, fill, Stroke::new(1.0, colors.border), egui::StrokeKind::Inside);
+    painter.rect(rect, theme.radius_small, fill, Stroke::new(BORDER_WIDTH, colors.border), egui::StrokeKind::Inside);
 
     let icon_pos = egui::pos2(rect.left() + padding.x, rect.center().y - (icon.size().y / 2.0));
-    let text_left = icon_pos.x + icon.size().x + 8.0;
+    let text_left = icon_pos.x + icon.size().x + ATTACHMENT_ICON_GAP;
     let name_top = rect.center().y - (text_height / 2.0);
     let name_height = name.size().y;
     painter.galley(icon_pos, icon, colors.accent);
@@ -206,7 +209,7 @@ impl Attachment {
 
     let mut result = AttachmentResponse::default();
     if self.removable {
-      let remove_rect = egui::Rect::from_center_size(egui::pos2(rect.right() - padding.x - 8.0, rect.center().y), Vec2::splat(18.0));
+      let remove_rect = egui::Rect::from_center_size(egui::pos2(rect.right() - padding.x - ATTACHMENT_REMOVE_OFFSET, rect.center().y), Vec2::splat(ATTACHMENT_REMOVE_SIZE));
       // Interact and paint instead of adding a button: adding would move the layout cursor and misalign the next chip.
       let remove = ui.interact(remove_rect, open.id.with("remove"), Sense::click()).on_hover_text("Remove");
       let color = if remove.hovered() {
@@ -214,7 +217,7 @@ impl Attachment {
       } else {
         colors.text_weak
       };
-      ui.painter().text(remove_rect.center(), egui::Align2::CENTER_CENTER, X, egui::FontId::proportional(13.0), color);
+      ui.painter().text(remove_rect.center(), egui::Align2::CENTER_CENTER, X, egui::FontId::proportional(ATTACHMENT_TEXT_SIZE), color);
       result.removed = remove.clicked();
     }
     result.opened = open.clicked() && !result.removed;

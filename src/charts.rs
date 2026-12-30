@@ -30,56 +30,16 @@ pub use egui_plot as plot;
 
 use crate::buttons::IconButton;
 use crate::gpu_series::{GpuSeries, Mark};
-use crate::overlay::{CORNER_BUTTON, CORNER_GAP, CORNER_MARGIN, PdfExport, corner_buttons, format_value, hover_box};
+use crate::overlay::{PdfExport, corner_buttons, format_value, hover_box};
 use crate::samples::{Extremes, Samples, scan_extremes, scan_limits};
 use crate::theme::{Theme, palette, tint};
+use crate::utils::constants::{
+  BORDER_WIDTH, CHART_BAR_FILL_ALPHA, CHART_DASH_GAP, CHART_DASH_LENGTH, CHART_DECIMATION_FACTOR, CHART_HELP_LEGEND, CHART_HELP_MOVING, CHART_HELP_STATISTICS, CHART_HIDDEN_ALPHA,
+  CHART_LEGEND_ALPHA, CHART_LEGEND_GAP, CHART_LEGEND_MARGIN, CHART_LEGEND_PADDING, CHART_LEGEND_SYMBOL, CHART_LEGEND_SYMBOL_HEIGHT, CHART_LINE_WIDTH, CHART_MEAN_SYMBOL, CHART_MEAN_WIDTH,
+  CHART_POINT_RADIUS, CHART_STD_BAND_ALPHA, CHART_STD_SYMBOL, OVERLAY_CORNER_BUTTON, OVERLAY_CORNER_GAP, OVERLAY_CORNER_MARGIN,
+};
 
 
-
-
-
-// ==================== CONSTANTS ====================
-/// Line series are reduced when they have more than this many points per pixel column in view.
-const DECIMATION_FACTOR: usize = 4;
-
-/// Width of lines and radius of scatter points \[px\].
-const LINE_WIDTH: f32 = 2.0;
-const POINT_RADIUS: f32 = 3.0;
-
-/// Opacity of the ±1σ band and of bar fills (0 to 1, the bars' as egui_plot draws them).
-const STD_BAND_ALPHA: f32 = 0.14;
-const BAR_FILL_ALPHA: f32 = 0.2;
-
-/// Dashes of the mean line \[px\] (egui_plot's `dashed_dense`: 5 px dashes, gaps 0.618 of that).
-const DASH_LENGTH: f32 = 5.0;
-const DASH_GAP: f32 = 3.1;
-
-/// Legend: distance from the plot's top-right corner, inner padding, width of the symbols and gap to the text \[px\]; opacity of its background and of the symbols of hidden entries (0 to 1).
-const LEGEND_MARGIN: f32 = 6.0;
-const LEGEND_PADDING: Vec2 = Vec2::new(8.0, 4.0);
-const LEGEND_SYMBOL: f32 = 18.0;
-const LEGEND_GAP: f32 = 6.0;
-const LEGEND_ALPHA: f32 = 0.85;
-const HIDDEN_ALPHA: f32 = 0.3;
-
-/// Labels of the statistics buttons: the usual symbols of the mean and the standard deviation.
-const MEAN_SYMBOL: &str = "μ";
-const STD_SYMBOL: &str = "σ";
-
-/// Controls listed by the help button: for charts that can move, for the legend, and for the statistics buttons when shown (the PDF line is added with the button).
-const HELP_MOVING: [(&str, &str); 9] = [
-  ("Left drag", "move the view"),
-  ("Scroll", "move up and down"),
-  ("Shift + scroll", "move sideways"),
-  ("Ctrl + scroll", "zoom"),
-  ("Ctrl + Shift + scroll", "zoom the x axis only"),
-  ("Ctrl + Alt + scroll", "zoom the y axis only"),
-  ("Left drag on an axis", "zoom that axis"),
-  ("Right drag", "zoom into a box"),
-  ("Double click", "fit the data again"),
-];
-const HELP_LEGEND: [(&str, &str); 2] = [("Click a legend entry", "hide or show it"), ("Alt + click an entry", "show only it (again: all)")];
-const HELP_STATISTICS: (&str, &str) = ("μ / σ", "show the mean / the ±1 std band");
 
 
 
@@ -101,7 +61,7 @@ fn first_from(points: &[[f64; 2]], start: usize, limit: f64) -> usize {
 fn decimate(points: &[[f64; 2]], x_range: (f64, f64), columns: usize, extremes: impl Fn(Range<usize>) -> Extremes) -> Vec<[f64; 2]> {
   let start = points.partition_point(|point| point[0] < x_range.0).saturating_sub(1);
   let end = (points.partition_point(|point| point[0] <= x_range.1) + 1).min(points.len());
-  if (end - start) <= (DECIMATION_FACTOR * columns) {
+  if (end - start) <= (CHART_DECIMATION_FACTOR * columns) {
     return points[start..end].to_vec();
   }
 
@@ -118,7 +78,8 @@ fn decimate(points: &[[f64; 2]], x_range: (f64, f64), columns: usize, extremes: 
       reduced.push(points[index]);
     } else {
       // In x order, so the line does not double back.
-      let (first, last) = (column.low_index.min(column.high_index), column.low_index.max(column.high_index));
+      let first = column.low_index.min(column.high_index);
+      let last = column.low_index.max(column.high_index);
       reduced.push(points[first]);
       if first != last {
         reduced.push(points[last]);
@@ -132,23 +93,24 @@ fn decimate(points: &[[f64; 2]], x_range: (f64, f64), columns: usize, extremes: 
 
 /// Draws a legend symbol in `rect`, looking like its item on the chart.
 fn paint_symbol(painter: &Painter, rect: Rect, symbol: Symbol, color: Color32) {
-  let (left, right) = (Pos2::new(rect.left(), rect.center().y), Pos2::new(rect.right(), rect.center().y));
+  let left = Pos2::new(rect.left(), rect.center().y);
+  let right = Pos2::new(rect.right(), rect.center().y);
   match symbol {
     Symbol::Line => {
-      painter.line_segment([left, right], Stroke::new(2.0, color));
+      painter.line_segment([left, right], Stroke::new(CHART_LINE_WIDTH, color));
     }
     Symbol::Points => {
-      painter.circle_filled(rect.center(), 3.0, color);
+      painter.circle_filled(rect.center(), CHART_POINT_RADIUS, color);
     }
     Symbol::Bars => {
-      let bar = Rect::from_center_size(rect.center(), Vec2::splat(10.0));
-      painter.rect(bar, 0.0, color.linear_multiply(BAR_FILL_ALPHA), Stroke::new(1.0, color), StrokeKind::Inside);
+      let bar = Rect::from_center_size(rect.center(), Vec2::splat(CHART_LEGEND_SYMBOL_HEIGHT));
+      painter.rect(bar, 0.0, color.linear_multiply(CHART_BAR_FILL_ALPHA), Stroke::new(BORDER_WIDTH, color), StrokeKind::Inside);
     }
     Symbol::Dashed => {
-      painter.extend(Shape::dashed_line(&[left, right], Stroke::new(1.5, color), DASH_LENGTH, DASH_GAP));
+      painter.extend(Shape::dashed_line(&[left, right], Stroke::new(CHART_MEAN_WIDTH, color), CHART_DASH_LENGTH, CHART_DASH_GAP));
     }
     Symbol::Band => {
-      painter.rect_filled(Rect::from_center_size(rect.center(), Vec2::new(rect.width(), 10.0)), 0.0, tint(color, STD_BAND_ALPHA));
+      painter.rect_filled(Rect::from_center_size(rect.center(), Vec2::new(rect.width(), CHART_LEGEND_SYMBOL_HEIGHT)), 0.0, tint(color, CHART_STD_BAND_ALPHA));
     }
   }
 }
@@ -162,12 +124,12 @@ fn show_legend(ui: &Ui, id: egui::Id, area: Rect, entries: &[LegendEntry], hidde
   let galleys: Vec<_> = entries.iter().map(|entry| painter.layout_no_wrap(entry.label.clone(), font.clone(), colors.text)).collect();
   let row_height = galleys.iter().map(|galley| galley.size().y).fold(0.0, f32::max);
   let text_width = galleys.iter().map(|galley| galley.size().x).fold(0.0, f32::max);
-  let size = Vec2::new(LEGEND_SYMBOL + LEGEND_GAP + text_width, row_height * entries.len() as f32) + (2.0 * LEGEND_PADDING);
-  let rect = Rect::from_min_size(Pos2::new(area.right() - LEGEND_MARGIN - size.x, area.top() + LEGEND_MARGIN), size);
-  painter.rect(rect, Theme::get(ui.ctx()).radius_small, colors.surface.gamma_multiply(LEGEND_ALPHA), Stroke::new(1.0, colors.border), StrokeKind::Inside);
+  let size = Vec2::new(CHART_LEGEND_SYMBOL + CHART_LEGEND_GAP + text_width, row_height * entries.len() as f32) + (2.0 * CHART_LEGEND_PADDING);
+  let rect = Rect::from_min_size(Pos2::new(area.right() - CHART_LEGEND_MARGIN - size.x, area.top() + CHART_LEGEND_MARGIN), size);
+  painter.rect(rect, Theme::get(ui.ctx()).radius_small, colors.surface.gamma_multiply(CHART_LEGEND_ALPHA), Stroke::new(BORDER_WIDTH, colors.border), StrokeKind::Inside);
 
   let mut hovered = None;
-  let mut row = Rect::from_min_size(rect.min + LEGEND_PADDING, Vec2::new(size.x - (2.0 * LEGEND_PADDING.x), row_height));
+  let mut row = Rect::from_min_size(rect.min + CHART_LEGEND_PADDING, Vec2::new(size.x - (2.0 * CHART_LEGEND_PADDING.x), row_height));
   for (entry, galley) in entries.iter().zip(galleys) {
     let response = ui.interact(row, id.with(&entry.key), Sense::click());
     if response.clicked() {
@@ -184,12 +146,12 @@ fn show_legend(ui: &Ui, id: egui::Id, area: Rect, entries: &[LegendEntry], hidde
     }
 
     let (symbol_color, text_color) = match (hidden.contains(&entry.key), response.hovered()) {
-      (true, _) => (entry.color.gamma_multiply(HIDDEN_ALPHA), colors.text_weak),
+      (true, _) => (entry.color.gamma_multiply(CHART_HIDDEN_ALPHA), colors.text_weak),
       (false, true) => (entry.color, colors.text_strong),
       (false, false) => (entry.color, colors.text),
     };
-    paint_symbol(&painter, Rect::from_min_size(row.min, Vec2::new(LEGEND_SYMBOL, row_height)), entry.symbol, symbol_color);
-    painter.galley_with_override_text_color(Pos2::new(row.left() + LEGEND_SYMBOL + LEGEND_GAP, row.top()), galley, text_color);
+    paint_symbol(&painter, Rect::from_min_size(row.min, Vec2::new(CHART_LEGEND_SYMBOL, row_height)), entry.symbol, symbol_color);
+    painter.galley_with_override_text_color(Pos2::new(row.left() + CHART_LEGEND_SYMBOL + CHART_LEGEND_GAP, row.top()), galley, text_color);
     if response.hovered() {
       hovered = Some(entry.key.clone());
     }
@@ -564,7 +526,8 @@ impl<'a> Chart2D<'a> {
       }
       chart.show(ui, |plot_ui| {
         // Visible x range: the whole data while the plot follows the data, otherwise what the user zoomed to.
-        let (bounds, follows_data) = (plot_ui.plot_bounds(), plot_ui.auto_bounds().x);
+        let bounds = plot_ui.plot_bounds();
+        let follows_data = plot_ui.auto_bounds().x;
         let columns = (plot_ui.response().rect.width() * plot_ui.ctx().pixels_per_point()).max(1.0) as usize;
 
         for (index, series) in self.series.into_iter().enumerate() {
@@ -592,7 +555,7 @@ impl<'a> Chart2D<'a> {
             if show_mean {
               let key = format!("{name} mean");
               if shown(&key) {
-                let mean = egui_plot::HLine::new(key.clone(), statistics.mean).id(("airframe_mean", index)).color(color).width(1.5).style(LineStyle::dashed_dense());
+                let mean = egui_plot::HLine::new(key.clone(), statistics.mean).id(("airframe_mean", index)).color(color).width(CHART_MEAN_WIDTH).style(LineStyle::dashed_dense());
                 plot_ui.hline(mean.highlight(highlighted(&key)));
               }
               add_entry(key, format!("μ = {}", format_value(statistics.mean)), Symbol::Dashed);
@@ -600,10 +563,14 @@ impl<'a> Chart2D<'a> {
             if show_std {
               let key = format!("{name} ±1σ");
               if shown(&key) {
-                let (x_min, x_max) = series.points.points().iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), point| (min.min(point[0]), max.max(point[0])));
-                let (low, high) = (statistics.mean - statistics.std_dev, statistics.mean + statistics.std_dev);
-                let band = egui_plot::Polygon::new(key.clone(), vec![[x_min, low], [x_max, low], [x_max, high], [x_min, high]]).id(("airframe_band", index));
-                plot_ui.polygon(band.fill_color(tint(color, STD_BAND_ALPHA)).stroke(Stroke::new(0.0, color)).allow_hover(false).highlight(highlighted(&key)));
+                // Finite x range only, looked up instead of scanned for a `Samples`; without one there is no band.
+                let [[x_min, _], [x_max, _]] = series.points.limits();
+                if x_min.is_finite() && x_max.is_finite() {
+                  let low = statistics.mean - statistics.std_dev;
+                  let high = statistics.mean + statistics.std_dev;
+                  let band = egui_plot::Polygon::new(key.clone(), vec![[x_min, low], [x_max, low], [x_max, high], [x_min, high]]).id(("airframe_band", index));
+                  plot_ui.polygon(band.fill_color(tint(color, CHART_STD_BAND_ALPHA)).stroke(Stroke::new(0.0, color)).allow_hover(false).highlight(highlighted(&key)));
+                }
               }
               add_entry(key, format!("σ = {}", format_value(statistics.std_dev)), Symbol::Band);
             }
@@ -616,8 +583,8 @@ impl<'a> Chart2D<'a> {
           let mut points = series.points;
           // Long lines sorted by x are reduced to a few points per pixel column instead.
           let mark = match series.kind {
-            SeriesKind::Line if !points.is_sorted() => Some(Mark::Path(LINE_WIDTH)),
-            SeriesKind::Scatter => Some(Mark::Dots(POINT_RADIUS)),
+            SeriesKind::Line if !points.is_sorted() => Some(Mark::Path(CHART_LINE_WIDTH)),
+            SeriesKind::Scatter => Some(Mark::Dots(CHART_POINT_RADIUS)),
             _ => None,
           };
           if let Some(mark) = mark {
@@ -633,15 +600,19 @@ impl<'a> Chart2D<'a> {
           match series.kind {
             SeriesKind::Line => {
               let reduced = match (points.points().first(), points.points().last()) {
-                (Some(first), Some(last)) if mark.is_none() && points.points().len() > (DECIMATION_FACTOR * columns) => {
-                  let x_range = if follows_data { (first[0], last[0]) } else { (bounds.min()[0], bounds.max()[0]) };
+                (Some(first), Some(last)) if mark.is_none() && points.points().len() > (CHART_DECIMATION_FACTOR * columns) => {
+                  let x_range = if follows_data {
+                    (first[0], last[0])
+                  } else {
+                    (bounds.min()[0], bounds.max()[0])
+                  };
                   points.decimate(x_range, columns)
                 }
                 _ => points.into_points(),
               };
-              plot_ui.line(egui_plot::Line::new(name, reduced).color(color).width(LINE_WIDTH).highlight(highlight));
+              plot_ui.line(egui_plot::Line::new(name, reduced).color(color).width(CHART_LINE_WIDTH).highlight(highlight));
             }
-            SeriesKind::Scatter => plot_ui.points(egui_plot::Points::new(name, points.into_points()).color(color).radius(POINT_RADIUS).highlight(highlight)),
+            SeriesKind::Scatter => plot_ui.points(egui_plot::Points::new(name, points.into_points()).color(color).radius(CHART_POINT_RADIUS).highlight(highlight)),
             SeriesKind::Bars(width) => {
               let bars = points.points().iter().map(|&[x, height]| egui_plot::Bar::new(x, height).width(width)).collect();
               plot_ui.bar_chart(egui_plot::BarChart::new(name, bars).color(color).highlight(highlight));
@@ -678,13 +649,13 @@ impl<'a> Chart2D<'a> {
     let buttons = !capturing && ui.rect_contains_pointer(area);
     // Bottom left: μ and σ.
     if self.statistics && buttons {
-      let mut slot = Rect::from_min_size(area.left_bottom() + Vec2::new(CORNER_MARGIN, -(CORNER_BUTTON.y + CORNER_MARGIN)), CORNER_BUTTON);
+      let mut slot = Rect::from_min_size(area.left_bottom() + Vec2::new(OVERLAY_CORNER_MARGIN, -(OVERLAY_CORNER_BUTTON.y + OVERLAY_CORNER_MARGIN)), OVERLAY_CORNER_BUTTON);
       let mut shown = (show_mean, show_std);
-      for (on, symbol, tooltip) in [(&mut shown.0, MEAN_SYMBOL, "Mean of each series"), (&mut shown.1, STD_SYMBOL, "±1 std band of each series")] {
+      for (on, symbol, tooltip) in [(&mut shown.0, CHART_MEAN_SYMBOL, "Mean of each series"), (&mut shown.1, CHART_STD_SYMBOL, "±1 std band of each series")] {
         if ui.put(slot, IconButton::new(symbol).selected(*on).tooltip(tooltip)).clicked() {
           *on = !*on;
         }
-        slot = slot.translate(Vec2::new(CORNER_BUTTON.x + CORNER_GAP, 0.0));
+        slot = slot.translate(Vec2::new(OVERLAY_CORNER_BUTTON.x + OVERLAY_CORNER_GAP, 0.0));
       }
       if shown != (show_mean, show_std) {
         ui.data_mut(|data| data.insert_temp(shown_id, shown));
@@ -695,13 +666,13 @@ impl<'a> Chart2D<'a> {
     // Bottom right: help and PDF export.
     let mut help_lines: Vec<(&str, &str)> = Vec::new();
     if interactive {
-      help_lines.extend(HELP_MOVING);
+      help_lines.extend(CHART_HELP_MOVING);
     }
     if self.legend {
-      help_lines.extend(HELP_LEGEND);
+      help_lines.extend(CHART_HELP_LEGEND);
     }
     if self.statistics {
-      help_lines.push(HELP_STATISTICS);
+      help_lines.push(CHART_HELP_STATISTICS);
     }
     corner_buttons(ui, plot_id, area, buttons, help.then_some(help_lines.as_slice()), self.export.then_some(&mut export), whole.rect);
     export.store(ui, plot_id);

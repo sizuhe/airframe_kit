@@ -1,10 +1,10 @@
 //! Window decorations for apps without the system frame: a drag strip along the top, a title (floating tab or full bar), the window controls (minimise, maximise, close), a corner button, the minimise / maximise animation, resize edges and border.
 //!
 //! ```ignore
-//! // Start-up: no system frame.
-//! eframe::run_native(name, airframe::native_options(name, [1200.0, 800.0], [500.0, 400.0]), ...);
-//! // Every frame, after the panels (leave `Decorations::TOP_INSET` free at the top of the content):
-//! let response = Decorations::new("My app").subtitle("Design").corner_button(icons::CARET_LEFT, "Hide").show(ui, frame, &mut window_state);
+//! // Start-up: a window without the system frame (or `airframe_kit::native_options` with `eframe::run_native`).
+//! AppWindow::new("My app").run(|_creation| MyApp::default())
+//! // Every frame: the decorations around the page.
+//! Decorations::new("My app").subtitle("Design").show_around(ui, frame, |ui| { /* page */ });
 //! ```
 
 
@@ -12,65 +12,24 @@
 pub mod snap_layout;
 
 use eframe::egui;
-use egui::{Color32, CornerRadius, CursorIcon, FontId, Id, Margin, Pos2, Rect, ResizeDirection, Sense, Shadow, Stroke, StrokeKind, Vec2, ViewportCommand};
+use egui::{Color32, CornerRadius, CursorIcon, FontId, Id, Pos2, Rect, ResizeDirection, Sense, Stroke, StrokeKind, Vec2, ViewportCommand};
 
 use crate::icons;
-use crate::theme::{HOVER_DARKEN, Theme, darken, palette, tint};
+use crate::theme::{Theme, darken, palette};
+use crate::utils::constants::{
+  BORDER_WIDTH, TEXT_SIZE_LABEL, TEXT_SIZE_SMALL, THEME_HOVER_DARKEN, WINDOW_ANIMATION_DURATION, WINDOW_BUTTON_HIT_MARGIN, WINDOW_BUTTON_RADIUS, WINDOW_BUTTON_RING, WINDOW_BUTTON_SPACING,
+  WINDOW_CONTROLS_HEIGHT, WINDOW_CONTROLS_PADDING, WINDOW_CORNER_TAB_SIZE, WINDOW_DEPTH_BUFFER_BITS, WINDOW_MINIMIZE_SCALE, WINDOW_PAGE_MARGIN, WINDOW_RESIZE_MARGIN, WINDOW_TAB_SHADOW,
+  WINDOW_TITLE_HEIGHT, WINDOW_TITLE_MENU_DURATION, WINDOW_TITLE_MENU_FADE, WINDOW_TITLE_MENU_GAP, WINDOW_TITLE_TAB_PADDING, WINDOW_TOP_INSET,
+};
+use crate::utils::style::hover_wash;
 
 
 
 
 
 // ==================== CONSTANTS ====================
-/// Height of the title tab or bar \[px\].
-const TITLE_HEIGHT: f32 = 40.0;
-
-/// Space on each side of the text in the title tab \[px\].
-const TITLE_TAB_PADDING: f32 = 22.0;
-
-/// Font sizes of the title and the subtitle \[px\].
-const TITLE_SIZE: f32 = 14.0;
-const SUBTITLE_SIZE: f32 = 11.0;
-
-/// Shadow under the floating tabs.
-const TAB_SHADOW: Shadow = Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(45) };
-
-/// Size of the corner button tab in the top-left corner \[px\].
-const CORNER_TAB_SIZE: Vec2 = Vec2::new(40.0, 30.0);
-
-/// Window buttons from left to right: WhiteSur's order on a title bar with the buttons on the right (GNOME layout `:minimize,maximize,close`).
+/// Window buttons from left to right: WhiteSur's order on a title bar with the buttons on the right (GNOME layout `:minimize,maximize,close`). Kept here because it lists this module's private buttons.
 const WINDOW_BUTTONS: [WindowButton; 3] = [WindowButton::Minimize, WindowButton::Maximize, WindowButton::Close];
-
-/// Height of the window controls tab and space between its edge and the first / last button \[px\].
-const CONTROLS_HEIGHT: f32 = 30.0;
-const CONTROLS_PADDING: f32 = 10.0;
-
-/// Window buttons: radius and darker ring as WhiteSur draws them, distance between their centres (8 px gaps, a little wider than WhiteSur's 4 px) \[px\].
-const BUTTON_RADIUS: f32 = 7.0;
-const BUTTON_RING: f32 = 0.5;
-const BUTTON_SPACING: f32 = 22.0;
-
-/// Width of the band along the window edges that resizes the window \[px\].
-const RESIZE_MARGIN: f32 = 6.0;
-
-/// How long the title menu stays open \[s\], and the fade-out at its end \[s\].
-const TITLE_MENU_DURATION: f64 = 5.0;
-const TITLE_MENU_FADE: f64 = 0.4;
-
-/// Gap between the title and its menu \[px\].
-const TITLE_MENU_GAP: f32 = 6.0;
-
-/// Space around the page in [`Decorations::show_around`]; at the top it includes the title and the window controls \[px\].
-const PAGE_MARGIN: Margin = Margin { left: 16, right: 16, top: Decorations::TOP_INSET as i8, bottom: 12 };
-
-/// Depth buffer precision requested for the window \[bits\]; the GPU scene renderer needs one.
-const DEPTH_BUFFER_BITS: u8 = 24;
-
-/// Duration of the minimise / maximise animation \[s\]. 0 turns the animation off.
-const ANIMATION_DURATION: f64 = 0.18;
-
-/// Size the window shrinks to before it is minimised, as a fraction of its size.
-const MINIMIZE_SCALE: f32 = 0.3;
 
 
 
@@ -85,7 +44,7 @@ pub fn native_options(title: &str, size: [f32; 2], min_size: [f32; 2]) -> eframe
       .with_inner_size(size)
       .with_min_inner_size(min_size)
       .with_decorations(false),
-    depth_buffer: DEPTH_BUFFER_BITS,
+    depth_buffer: WINDOW_DEPTH_BUFFER_BITS,
     // Scene3D draws with OpenGL. Without this, eframe picks wgpu as soon as any crate of the app turns that feature on.
     renderer: eframe::Renderer::Glow,
     ..Default::default()
@@ -112,7 +71,7 @@ fn monitor_rect(window: Rect, monitor_size: Vec2) -> Rect {
 /// Paints a tab hanging from the top edge: shadow, then the chrome fill with the given rounded corners.
 fn paint_tab(ui: &egui::Ui, rect: Rect, corner_radius: CornerRadius) {
   let painter = ui.painter();
-  painter.add(TAB_SHADOW.as_shape(rect, corner_radius));
+  painter.add(WINDOW_TAB_SHADOW.as_shape(rect, corner_radius));
   painter.rect_filled(rect, corner_radius, palette(ui).chrome);
 }
 
@@ -120,11 +79,11 @@ fn paint_tab(ui: &egui::Ui, rect: Rect, corner_radius: CornerRadius) {
 /// Area of the title at the top centre of `window` \[px\]: as wide as the longer of `title` and `subtitle` plus padding.
 fn title_area(ui: &egui::Ui, window: Rect, title: &str, subtitle: &str) -> Rect {
   let painter = ui.painter();
-  let title = painter.layout_no_wrap(title.to_string(), FontId::proportional(TITLE_SIZE), Color32::WHITE);
-  let subtitle = painter.layout_no_wrap(subtitle.to_string(), FontId::proportional(SUBTITLE_SIZE), Color32::WHITE);
-  let width = title.size().x.max(subtitle.size().x) + (2.0 * TITLE_TAB_PADDING);
+  let title = painter.layout_no_wrap(title.to_string(), FontId::proportional(TEXT_SIZE_LABEL), Color32::WHITE);
+  let subtitle = painter.layout_no_wrap(subtitle.to_string(), FontId::proportional(TEXT_SIZE_SMALL), Color32::WHITE);
+  let width = title.size().x.max(subtitle.size().x) + (2.0 * WINDOW_TITLE_TAB_PADDING);
 
-  Rect::from_center_size(Pos2::new(window.center().x, window.top() + (TITLE_HEIGHT / 2.0)), Vec2::new(width, TITLE_HEIGHT))
+  Rect::from_center_size(Pos2::new(window.center().x, window.top() + (WINDOW_TITLE_HEIGHT / 2.0)), Vec2::new(width, WINDOW_TITLE_HEIGHT))
 }
 
 
@@ -133,15 +92,15 @@ fn paint_title(ui: &egui::Ui, area: Rect, title: &str, subtitle: &str, tab: bool
   let colors = palette(ui);
   let theme = Theme::get(ui.ctx());
   let painter = ui.painter();
-  let title = painter.layout_no_wrap(title.to_string(), FontId::proportional(TITLE_SIZE), colors.text_strong);
-  let subtitle = painter.layout_no_wrap(subtitle.to_string(), FontId::proportional(SUBTITLE_SIZE), colors.text_weak);
+  let title = painter.layout_no_wrap(title.to_string(), FontId::proportional(TEXT_SIZE_LABEL), colors.text_strong);
+  let subtitle = painter.layout_no_wrap(subtitle.to_string(), FontId::proportional(TEXT_SIZE_SMALL), colors.text_weak);
 
   let radius = CornerRadius { nw: 0, ne: 0, sw: theme.radius, se: theme.radius };
   if tab {
     paint_tab(ui, area, radius);
   }
   if highlight {
-    painter.rect_filled(area, radius, tint(colors.accent, theme.accent_tint * 2.0));
+    painter.rect_filled(area, radius, hover_wash(&colors, &theme));
   }
 
   // Both lines centred, stacked in the middle of the area.
@@ -156,7 +115,7 @@ fn paint_title(ui: &egui::Ui, area: Rect, title: &str, subtitle: &str, tab: bool
 
 /// Area of a window button that reacts to the mouse \[px\].
 fn button_hit_rect(center: Pos2) -> Rect {
-  Rect::from_center_size(center, Vec2::splat((2.0 * BUTTON_RADIUS) + 4.0))
+  Rect::from_center_size(center, Vec2::splat((2.0 * WINDOW_BUTTON_RADIUS) + WINDOW_BUTTON_HIT_MARGIN))
 }
 
 
@@ -174,14 +133,14 @@ fn window_button(ui: &mut egui::Ui, center: Pos2, button: WindowButton, os_hover
     WindowButton::Maximize => colors.window_maximize,
     WindowButton::Close => colors.window_close,
   };
-  let ring = darken(color, HOVER_DARKEN);
+  let ring = darken(color, THEME_HOVER_DARKEN);
   let fill = if hovered {
     ring
   } else {
     color
   };
-  ui.painter().circle_filled(center, BUTTON_RADIUS, ring);
-  ui.painter().circle_filled(center, BUTTON_RADIUS - BUTTON_RING, fill);
+  ui.painter().circle_filled(center, WINDOW_BUTTON_RADIUS, ring);
+  ui.painter().circle_filled(center, WINDOW_BUTTON_RADIUS - WINDOW_BUTTON_RING, fill);
 
   response.clicked()
 }
@@ -190,11 +149,11 @@ fn window_button(ui: &mut egui::Ui, center: Pos2, button: WindowButton, os_hover
 /// Window controls (minimise, maximise / restore, close) in the top-right corner of `window`, in a tab (`tab` true) or bare on the bar.
 fn window_controls(ui: &mut egui::Ui, window: Rect, state: &mut WindowState, tab: bool) {
   let count = WINDOW_BUTTONS.len() as f32;
-  let width = (2.0 * CONTROLS_PADDING) + (2.0 * BUTTON_RADIUS) + ((count - 1.0) * BUTTON_SPACING);
+  let width = (2.0 * WINDOW_CONTROLS_PADDING) + (2.0 * WINDOW_BUTTON_RADIUS) + ((count - 1.0) * WINDOW_BUTTON_SPACING);
   let height = if tab {
-    CONTROLS_HEIGHT
+    WINDOW_CONTROLS_HEIGHT
   } else {
-    TITLE_HEIGHT
+    WINDOW_TITLE_HEIGHT
   };
   let area = Rect::from_min_size(Pos2::new(window.right() - width, window.top()), Vec2::new(width, height));
   if tab {
@@ -205,9 +164,9 @@ fn window_controls(ui: &mut egui::Ui, window: Rect, state: &mut WindowState, tab
   // On Windows the maximise button belongs to the system (snap layouts), which reports its hover and clicks here.
   let os_events = snap_layout::events();
 
-  let first = Pos2::new(area.left() + CONTROLS_PADDING + BUTTON_RADIUS, area.center().y);
+  let first = Pos2::new(area.left() + WINDOW_CONTROLS_PADDING + WINDOW_BUTTON_RADIUS, area.center().y);
   for (index, button) in WINDOW_BUTTONS.into_iter().enumerate() {
-    let center = first + Vec2::new(index as f32 * BUTTON_SPACING, 0.0);
+    let center = first + Vec2::new(index as f32 * WINDOW_BUTTON_SPACING, 0.0);
     let is_maximize = button == WindowButton::Maximize;
     if is_maximize {
       snap_layout::set_button_rect(ui.ctx(), button_hit_rect(center));
@@ -229,7 +188,7 @@ fn window_controls(ui: &mut egui::Ui, window: Rect, state: &mut WindowState, tab
 
 /// Icon button in the top-left corner of `window`, in a tab (`tab` true) or bare on the bar. Returns whether it was clicked.
 fn corner_button(ui: &mut egui::Ui, window: Rect, icon: &str, tooltip: &str, tab: bool) -> bool {
-  let area = Rect::from_min_size(window.min, CORNER_TAB_SIZE);
+  let area = Rect::from_min_size(window.min, WINDOW_CORNER_TAB_SIZE);
   if tab {
     let radius = Theme::get(ui.ctx()).radius;
     paint_tab(ui, area, CornerRadius { nw: 0, ne: 0, sw: 0, se: radius });
@@ -259,10 +218,10 @@ fn resize_edges(ui: &mut egui::Ui) {
   }
 
   let rect = ui.max_rect();
-  let left = pointer.x - rect.left() < RESIZE_MARGIN;
-  let right = rect.right() - pointer.x < RESIZE_MARGIN;
-  let top = pointer.y - rect.top() < RESIZE_MARGIN;
-  let bottom = rect.bottom() - pointer.y < RESIZE_MARGIN;
+  let left = pointer.x - rect.left() < WINDOW_RESIZE_MARGIN;
+  let right = rect.right() - pointer.x < WINDOW_RESIZE_MARGIN;
+  let top = pointer.y - rect.top() < WINDOW_RESIZE_MARGIN;
+  let bottom = rect.bottom() - pointer.y < WINDOW_RESIZE_MARGIN;
 
   let direction = match (left, right, top, bottom) {
     (true, _, true, _) => ResizeDirection::NorthWest,
@@ -292,11 +251,9 @@ fn resize_edges(ui: &mut egui::Ui) {
 
 /// Thin border around the whole window, so its edge is visible without the system frame.
 fn border(ui: &mut egui::Ui) {
-  let stroke = Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color);
+  let stroke = Stroke::new(BORDER_WIDTH, ui.visuals().widgets.noninteractive.bg_stroke.color);
   ui.painter().rect_stroke(ui.max_rect(), 0.0, stroke, StrokeKind::Inside);
 }
-
-
 
 
 
@@ -359,25 +316,25 @@ impl WindowState {
     let start_time = ctx.input(|input| input.time);
     self.animation = Some(WindowAnimation { from, to, start_time, end });
 
-    if ANIMATION_DURATION <= 0.0 {
+    if WINDOW_ANIMATION_DURATION <= 0.0 {
       self.finish(ctx);
     }
   }
 
 
   /// Moves the window one frame along the running animation.
-  fn do_animation(&mut self, ctx: &egui::Context) {
+  fn update_animation(&mut self, ctx: &egui::Context) {
     let Some(animation) = self.animation else {
       return;
     };
 
     let elapsed = ctx.input(|input| input.time) - animation.start_time;
-    if elapsed >= ANIMATION_DURATION {
+    if elapsed >= WINDOW_ANIMATION_DURATION {
       self.finish(ctx);
       return;
     }
 
-    let progress = ease((elapsed / ANIMATION_DURATION) as f32);
+    let progress = ease((elapsed / WINDOW_ANIMATION_DURATION) as f32);
     let rect = animation.from.lerp_towards(&animation.to, progress);
     ctx.send_viewport_cmd(ViewportCommand::OuterPosition(rect.min));
     ctx.send_viewport_cmd(ViewportCommand::InnerSize(rect.size()));
@@ -457,7 +414,7 @@ impl WindowState {
       return;
     }
 
-    let size = window.size() * MINIMIZE_SCALE;
+    let size = window.size() * WINDOW_MINIMIZE_SCALE;
     let center = Pos2::new(window.center().x, window.bottom() - (size.y / 2.0));
     let to = Rect::from_center_size(center, size);
 
@@ -466,7 +423,6 @@ impl WindowState {
     self.start(ctx, window, to, AnimationEnd::Minimize { restore: window });
   }
 }
-
 
 
 /// What the user did with the [`Decorations`].
@@ -495,9 +451,9 @@ pub struct Decorations<'a> {
 
 impl<'a> Decorations<'a> {
   /// Space the content must leave free at the top for the title and the window controls \[px\].
-  pub const TOP_INSET: f32 = TITLE_HEIGHT + 10.0;
+  pub const TOP_INSET: f32 = WINDOW_TOP_INSET;
   /// Height of the title tab, whose middle line other components (e.g. the [`Sidebar`](crate::Sidebar) logo) line up with \[px\].
-  pub const TITLE_HEIGHT: f32 = TITLE_HEIGHT;
+  pub const TITLE_HEIGHT: f32 = WINDOW_TITLE_HEIGHT;
 
 
   pub fn new(title: &'a str) -> Self {
@@ -507,7 +463,7 @@ impl<'a> Decorations<'a> {
       corner: None,
       bar: false,
       title_menu: None,
-      title_menu_duration: TITLE_MENU_DURATION,
+      title_menu_duration: WINDOW_TITLE_MENU_DURATION,
     }
   }
 
@@ -535,7 +491,7 @@ impl<'a> Decorations<'a> {
 
   /// How long the title menu stays open \[s\].
   pub fn title_menu_duration(mut self, seconds: f64) -> Self {
-    self.title_menu_duration = seconds.max(TITLE_MENU_FADE);
+    self.title_menu_duration = seconds.max(WINDOW_TITLE_MENU_FADE);
     self
   }
 
@@ -549,7 +505,7 @@ impl<'a> Decorations<'a> {
 
   /// Draws the page of the app and the decorations over it: `add_contents` fills the space that the bars and the sidebar (added before) leave, with the background colour, margins and room for the title. The state of the window is kept by egui, so the app has none to hold; the smallest window size comes from [`AppWindow`](crate::AppWindow).
   pub fn show_around<R>(self, ui: &mut egui::Ui, frame: &eframe::Frame, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> (R, DecorationsResponse) {
-    let page = egui::Frame::new().fill(palette(ui).background).inner_margin(PAGE_MARGIN);
+    let page = egui::Frame::new().fill(palette(ui).background).inner_margin(WINDOW_PAGE_MARGIN);
     let contents = egui::CentralPanel::default().frame(page).show(ui, add_contents).inner;
 
     let id = Id::unique("airframe_window_state");
@@ -564,7 +520,7 @@ impl<'a> Decorations<'a> {
   /// Draws the decorations. Call it after the panels, so it is drawn on top of them and its buttons get the clicks. The strip along the top (`TOP_INSET` high) moves the window when dragged and maximises or restores it when double-clicked.
   pub fn show(self, ui: &mut egui::Ui, frame: &eframe::Frame, state: &mut WindowState) -> DecorationsResponse {
     snap_layout::install(frame, ui.ctx());
-    state.do_animation(ui.ctx());
+    state.update_animation(ui.ctx());
     let window = ui.max_rect();
     let tab = !self.bar;
 
@@ -572,7 +528,7 @@ impl<'a> Decorations<'a> {
     // Registered before the buttons: they take priority where they overlap.
     let strip = Rect::from_min_size(window.min, Vec2::new(window.width(), Self::TOP_INSET));
     if self.bar {
-      ui.painter().rect_filled(Rect::from_min_size(window.min, Vec2::new(window.width(), TITLE_HEIGHT)), 0.0, palette(ui).chrome);
+      ui.painter().rect_filled(Rect::from_min_size(window.min, Vec2::new(window.width(), WINDOW_TITLE_HEIGHT)), 0.0, palette(ui).chrome);
     }
     let drag = ui.interact(strip, ui.scope_id().with("drag_strip"), Sense::click_and_drag());
     if drag.double_clicked() {
@@ -615,9 +571,9 @@ impl<'a> Decorations<'a> {
         let shown = egui::Area::new(menu_id.with("area"))
           .order(egui::Order::Foreground)
           .pivot(egui::Align2::CENTER_TOP)
-          .fixed_pos(Pos2::new(area.center().x, area.bottom() + TITLE_MENU_GAP))
+          .fixed_pos(Pos2::new(area.center().x, area.bottom() + WINDOW_TITLE_MENU_GAP))
           .show(ui.ctx(), |ui| {
-            ui.multiply_opacity((remaining / TITLE_MENU_FADE).clamp(0.0, 1.0) as f32);
+            ui.multiply_opacity((remaining / WINDOW_TITLE_MENU_FADE).clamp(0.0, 1.0) as f32);
             egui::Frame::popup(ui.style()).show(ui, add_contents);
           });
 
@@ -628,10 +584,10 @@ impl<'a> Decorations<'a> {
         }
 
         // Wake up for the fade and the closing, even if nothing else happens.
-        if remaining <= TITLE_MENU_FADE {
+        if remaining <= WINDOW_TITLE_MENU_FADE {
           ui.ctx().request_repaint();
         } else {
-          ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(remaining - TITLE_MENU_FADE));
+          ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(remaining - WINDOW_TITLE_MENU_FADE));
         }
       }
       ui.data_mut(|data| data.insert_temp(menu_id, opened_at));

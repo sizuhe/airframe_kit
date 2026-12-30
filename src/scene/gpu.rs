@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use eframe::egui;
 use eframe::egui_glow;
@@ -22,32 +22,16 @@ use egui::{Id, Rect};
 
 use crate::scene::camera::OrbitCamera;
 use crate::scene::primitives::{Dot, Geometry, Layer, Segment, Vertex};
+use crate::utils::constants::{
+  GPU_COVERAGE_MIN, GPU_DEPTH_RANGE, GPU_HEAD_CORNERS, GPU_IDLE_TIME, GPU_MAX_PENDING_FRAMES, GPU_NEAR_FRACTION, GPU_QUAD_CORNERS, GPU_SHAPE_DOT, GPU_SHAPE_HEAD, GPU_SHAPE_LINE,
+  SCENE_AMBIENT_LIGHT, SCENE_ARROW_HEAD_BASE, SCENE_ARROW_HEAD_FRACTION, SCENE_ARROW_HEAD_HALF_WIDTH, SCENE_ARROW_HEAD_WIDTHS,
+};
 
 
 
 
 
-// ==================== CONSTANTS ====================
-/// Frames a view waits for its first GPU callback before falling back to the CPU renderer (the callback never runs on a non-OpenGL backend).
-const MAX_PENDING_FRAMES: u64 = 3;
-
-/// How long the buffers of a view that is not drawn are kept. Checked while another view is drawn.
-const IDLE_TIME: Duration = Duration::from_secs(10);
-
-/// Darkest flat shading of a triangle seen edge-on (same as the CPU renderer).
-const AMBIENT_LIGHT: f32 = 0.35;
-
-/// Depth range: closest visible point as a fraction of the camera distance, and how far behind the target depth is still told apart \[scene extents\].
-const NEAR_FRACTION: f64 = 0.01;
-const DEPTH_RANGE: f64 = 8.0;
-
-/// Shapes of the sprite program (`u_shape`), and the corners of each one.
-const SHAPE_LINE: i32 = 0;
-const SHAPE_DOT: i32 = 1;
-const SHAPE_HEAD: i32 = 2;
-const QUAD_CORNERS: i32 = 6;
-const HEAD_CORNERS: i32 = 3;
-
+// ==================== SHADERS ====================
 /// Start of both vertex shaders: the camera.
 const PROJECTION_SHADER: &str = r#"
 uniform vec3 u_target;
@@ -111,7 +95,7 @@ in vec3 a_end;
 in vec4 a_color;
 in float a_width;
 
-uniform int u_shape;       // 0 line, 1 dot, 2 arrow head.
+uniform int u_shape;       // SHAPE_LINE, SHAPE_DOT or SHAPE_HEAD.
 uniform float u_pixels_per_point;
 
 out vec4 v_color;
@@ -121,7 +105,7 @@ out float v_size;
 // Line: (which end 0 / 1, side -1 / +1). Dot: corner. Head: (along, across) in head lengths.
 const vec2 LINE[6] = vec2[6](vec2(0.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(0.0, -1.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
 const vec2 DOT[6] = vec2[6](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
-const vec2 HEAD[3] = vec2[3](vec2(0.0, 0.0), vec2(-1.0, 0.45), vec2(-1.0, -0.45));
+const vec2 HEAD[3] = vec2[3](vec2(0.0, 0.0), vec2(-1.0, HEAD_HALF_WIDTH), vec2(-1.0, -HEAD_HALF_WIDTH));
 
 void main() {
   float width = a_width * u_pixels_per_point;
@@ -130,7 +114,7 @@ void main() {
   v_size = 0.0;
 
   vec4 clip_a = project(to_view(a_start));
-  vec4 clip_b = u_shape == 1 ? clip_a : project(to_view(a_end));
+  vec4 clip_b = u_shape == SHAPE_DOT ? clip_a : project(to_view(a_end));
   if (clip_a.w <= 1e-4 || clip_b.w <= 1e-4) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);    // Behind the camera: outside the view.
     return;
@@ -141,7 +125,7 @@ void main() {
   vec2 pixel_a = ndc_a.xy * half_px;
   vec2 pixel_b = ndc_b.xy * half_px;
 
-  if (u_shape == 1) {
+  if (u_shape == SHAPE_DOT) {
     vec2 corner = DOT[gl_VertexID];
     float radius = width + 1.0;
     v_local = corner * radius;
@@ -155,7 +139,7 @@ void main() {
   vec2 dir = len > 1e-4 ? delta / len : vec2(1.0, 0.0);
   vec2 normal = vec2(-dir.y, dir.x);
 
-  if (u_shape == 0) {
+  if (u_shape == SHAPE_LINE) {
     vec2 corner = LINE[gl_VertexID];
     float half_width = (width * 0.5) + 1.0;    // One extra pixel for the anti-aliased edge.
     vec3 end = corner.x < 0.5 ? ndc_a : ndc_b;
@@ -165,9 +149,9 @@ void main() {
     return;
   }
 
-  // Arrow head: a third of the arrow, at most a few line widths, like the CPU renderer.
+  // Arrow head: a fraction of the arrow, at most a few line widths, like the CPU renderer.
   vec2 corner = HEAD[gl_VertexID];
-  float head = min(len * 0.35, (6.0 * u_pixels_per_point) + (2.5 * width));
+  float head = min(len * HEAD_FRACTION, (HEAD_BASE * u_pixels_per_point) + (HEAD_WIDTHS * width));
   vec2 pixel = pixel_b + (dir * corner.x * head) + (normal * corner.y * head);
   gl_Position = vec4(pixel / half_px, ndc_b.z, 1.0);
 }
@@ -184,8 +168,8 @@ out vec4 f_color;
 
 void main() {
   // Coverage of the pixel by the line or dot: 1 inside, falling to 0 over one pixel at the edge.
-  float coverage = u_shape == 2 ? 1.0 : clamp(v_size + 0.5 - length(v_local), 0.0, 1.0);
-  if (coverage <= 0.02) {
+  float coverage = u_shape == SHAPE_HEAD ? 1.0 : clamp(v_size + 0.5 - length(v_local), 0.0, 1.0);
+  if (coverage <= COVERAGE_MIN) {
     discard;
   }
   f_color = v_color * coverage;    // Premultiplied alpha, like egui.
@@ -195,13 +179,28 @@ void main() {
 
 
 // ==================== FUNCTIONS ====================
-/// Shared GPU state of the egui context: the shader program and one vertex buffer per view. Created on first use.
+/// GLSL constants that the shaders share with the Rust code, from `utils::constants`, so both renderers and both sides of the sprite program stay in step. Floats are written with `{:?}`, which always has a decimal point or an exponent.
+fn shader_constants() -> String {
+  format!(
+    "const int SHAPE_LINE = {GPU_SHAPE_LINE};\n\
+     const int SHAPE_DOT = {GPU_SHAPE_DOT};\n\
+     const int SHAPE_HEAD = {GPU_SHAPE_HEAD};\n\
+     const float HEAD_FRACTION = {SCENE_ARROW_HEAD_FRACTION:?};\n\
+     const float HEAD_BASE = {SCENE_ARROW_HEAD_BASE:?};\n\
+     const float HEAD_WIDTHS = {SCENE_ARROW_HEAD_WIDTHS:?};\n\
+     const float HEAD_HALF_WIDTH = {SCENE_ARROW_HEAD_HALF_WIDTH:?};\n\
+     const float COVERAGE_MIN = {GPU_COVERAGE_MIN:?};\n"
+  )
+}
+
+
+/// Shared GPU state of the egui context: the mesh and sprite programs, and the buffers of each layer of each view. Created on first use.
 pub(crate) fn shared_state(ctx: &egui::Context) -> Arc<Mutex<GpuState>> {
   ctx.data_mut(|data| data.get_temp_mut_or_default::<Arc<Mutex<GpuState>>>(Id::unique("airframe_gpu_scene")).clone())
 }
 
 
-/// Whether a view at `rect` can be drawn on the GPU. While that is not known yet, says yes and has the next frame drawn at once, and gives up after [`MAX_PENDING_FRAMES`]. Call it only when a [`paint_callback`] follows in the same frame.
+/// Whether a view at `rect` can be drawn on the GPU. While that is not known yet, says yes and has the next frame drawn at once, and gives up after `GPU_MAX_PENDING_FRAMES`. Call it only when a [`paint_callback`] follows in the same frame.
 pub(crate) fn usable(ctx: &egui::Context, rect: Rect) -> bool {
   let state = shared_state(ctx);
   let Ok(mut state) = state.lock() else {
@@ -210,7 +209,7 @@ pub(crate) fn usable(ctx: &egui::Context, rect: Rect) -> bool {
   if state.status == GpuStatus::Unknown && rect.is_positive() {
     let frame = ctx.cumulative_frame_nr();
     let first = *state.first_frame.get_or_insert(frame);
-    if (frame - first) >= MAX_PENDING_FRAMES {
+    if (frame - first) >= GPU_MAX_PENDING_FRAMES {
       // The paint callback never ran: not an OpenGL backend.
       state.status = GpuStatus::Failed("the GPU callback did not run (not an OpenGL backend)".into());
     } else {
@@ -343,10 +342,10 @@ impl GpuView {
   pub(crate) fn orbit(camera: &OrbitCamera, rect: Rect, extent: f64) -> Self {
     let (right, up) = camera.screen_axes();
     let toward = camera.toward_camera();
-    let range = DEPTH_RANGE * extent;
+    let range = GPU_DEPTH_RANGE * extent;
     let distance = camera.distance * extent;
     let (distance, near, far) = if distance.is_finite() {
-      (distance, NEAR_FRACTION * distance, distance + range)
+      (distance, GPU_NEAR_FRACTION * distance, distance + range)
     } else {
       (0.0, 0.0, range)
     };
@@ -401,7 +400,7 @@ impl Program {
   }
 
 
-  /// Program from both sources, after `header` (the GLSL version), with `attributes` at locations 0, 1, 2…
+  /// Program from both sources, after `header` (the GLSL version and the shared constants), with `attributes` at locations 0, 1, 2…
   unsafe fn new(gl: &glow::Context, header: &str, vertex: &str, fragment: &str, attributes: &[&str]) -> Result<Program, String> {
     unsafe {
       let vertex = Self::compile(gl, glow::VERTEX_SHADER, &format!("{header}{PROJECTION_SHADER}{vertex}"))?;
@@ -599,7 +598,7 @@ impl GpuState {
       } else {
         ""
       };
-      let header = format!("{}\n{precision}", version.version_declaration());
+      let header = format!("{}\n{precision}{}", version.version_declaration(), shader_constants());
       Ok(Programs {
         mesh: Program::new(gl, &header, MESH_VERTEX_SHADER, MESH_FRAGMENT_SHADER, &["a_position", "a_color"])?,
         sprite: Program::new(gl, &header, SPRITE_VERTEX_SHADER, SPRITE_FRAGMENT_SHADER, &["a_start", "a_end", "a_color", "a_width"])?,
@@ -633,7 +632,7 @@ impl GpuState {
       used
     });
     self.views.retain(|_, buffers| {
-      let used = now.duration_since(buffers.last_drawn) < IDLE_TIME;
+      let used = now.duration_since(buffers.last_drawn) < GPU_IDLE_TIME;
       if !used {
         for layer in buffers.layers.values() {
           unsafe { layer.delete(gl) };
@@ -689,7 +688,7 @@ impl GpuState {
         let ambient = if layer.geometry.flat {
           1.0
         } else {
-          AMBIENT_LIGHT
+          SCENE_AMBIENT_LIGHT
         };
         gl.uniform_1_f32(programs.mesh.ambient.as_ref(), ambient);
         gl.bind_vertex_array(Some(buffers.mesh.vertex_array));
@@ -698,10 +697,10 @@ impl GpuState {
 
       programs.sprite.start(gl, frame, info);
       for (_, buffers) in layers() {
-        buffers.lines.draw_sprites(gl, &programs.sprite, SHAPE_LINE, QUAD_CORNERS);
-        buffers.arrows.draw_sprites(gl, &programs.sprite, SHAPE_LINE, QUAD_CORNERS);
-        buffers.arrows.draw_sprites(gl, &programs.sprite, SHAPE_HEAD, HEAD_CORNERS);
-        buffers.dots.draw_sprites(gl, &programs.sprite, SHAPE_DOT, QUAD_CORNERS);
+        buffers.lines.draw_sprites(gl, &programs.sprite, GPU_SHAPE_LINE, GPU_QUAD_CORNERS);
+        buffers.arrows.draw_sprites(gl, &programs.sprite, GPU_SHAPE_LINE, GPU_QUAD_CORNERS);
+        buffers.arrows.draw_sprites(gl, &programs.sprite, GPU_SHAPE_HEAD, GPU_HEAD_CORNERS);
+        buffers.dots.draw_sprites(gl, &programs.sprite, GPU_SHAPE_DOT, GPU_QUAD_CORNERS);
       }
       gl.bind_vertex_array(None);
 

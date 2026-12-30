@@ -13,6 +13,10 @@ use egui::{InnerResponse, Pos2, Rect, Response, RichText, Stroke, Ui, Vec2, Widg
 
 use crate::icons::{CHECK_CIRCLE, WARNING};
 use crate::theme::{Theme, Tone, palette, tint};
+use crate::utils::constants::{
+  BORDER_WIDTH, CARD_HEADER_SPACE, CARD_ICON_GAP, CARD_ICON_SCALE, FORM_LABEL_WIDTH, FORM_SPACING, GRID_COLUMNS, GRID_GAP, GRID_MIN_COLUMN_WIDTH, LAYOUT_GROUP_SPACE_ABOVE,
+  LAYOUT_GROUP_SPACE_BELOW, LAYOUT_SECTION_SPACE_ABOVE, LAYOUT_SECTION_SPACE_BELOW, OUTLINE_WIDTH_STRONG, SPLIT_GAP, SPLIT_LEFT_WIDTH,
+};
 
 
 
@@ -22,18 +26,18 @@ use crate::theme::{Theme, Tone, palette, tint};
 /// Section heading inside a card or page, with space above it.
 pub fn section_heading(ui: &mut Ui, text: &str) {
   let theme = Theme::get(ui.ctx());
-  ui.add_space(12.0);
+  ui.add_space(LAYOUT_SECTION_SPACE_ABOVE);
   ui.label(RichText::new(text).size(theme.heading_size).strong().color(palette(ui).text_strong));
-  ui.add_space(4.0);
+  ui.add_space(LAYOUT_SECTION_SPACE_BELOW);
 }
 
 
 /// Small-capitals title of a group of controls, with some space above it.
 pub fn group_heading(ui: &mut Ui, text: &str) {
   let theme = Theme::get(ui.ctx());
-  ui.add_space(8.0);
+  ui.add_space(LAYOUT_GROUP_SPACE_ABOVE);
   ui.label(RichText::new(text.to_uppercase()).size(theme.group_size).strong().color(palette(ui).text_strong));
-  ui.add_space(2.0);
+  ui.add_space(LAYOUT_GROUP_SPACE_BELOW);
 }
 
 
@@ -41,7 +45,6 @@ pub fn group_heading(ui: &mut Ui, text: &str) {
 pub fn right_aligned<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
   ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add_contents)
 }
-
 
 
 /// Column in which components go from one margin to the other: buttons, toggles, segmented controls, selects, comboboxes, number inputs, sliders and text menus. It includes those inside accordions, but not those in a row (`ui.horizontal`) or a [`Form`], which keep their size. For a single component use its own `.full_width()`.
@@ -196,8 +199,8 @@ impl Card {
     let colors = palette(ui);
     let theme = Theme::get(ui.ctx());
     let (fill, stroke) = match self.tone {
-      Tone::Neutral => (colors.surface, Stroke::new(1.0, colors.border)),
-      tone => (tint(colors.tone(tone), theme.accent_tint), Stroke::new(1.5, colors.tone(tone))),
+      Tone::Neutral => (colors.surface, Stroke::new(BORDER_WIDTH, colors.border)),
+      tone => (tint(colors.tone(tone), theme.accent_tint), Stroke::new(OUTLINE_WIDTH_STRONG, colors.tone(tone))),
     };
 
     egui::Frame::new()
@@ -215,8 +218,8 @@ impl Card {
         if let Some(title) = &self.title {
           ui.horizontal(|ui| {
             // Reserve the icon column, lay out the text, then paint the icon centred on the text block.
-            let icon_size = theme.icon_size * 1.4;
-            let icon_column = self.icon.map(|_| ui.allocate_exact_size(Vec2::new(icon_size + 4.0, 1.0), egui::Sense::hover()).0);
+            let icon_size = theme.icon_size * CARD_ICON_SCALE;
+            let icon_column = self.icon.map(|_| ui.allocate_exact_size(Vec2::new(icon_size + CARD_ICON_GAP, 1.0), egui::Sense::hover()).0);
             let block = ui.vertical(|ui| {
               ui.label(RichText::new(title).size(theme.title_size).strong());
               if self.stale {
@@ -231,7 +234,7 @@ impl Card {
             }
           });
           ui.separator();
-          ui.add_space(4.0);
+          ui.add_space(CARD_HEADER_SPACE);
         }
 
         if self.scroll {
@@ -265,8 +268,8 @@ impl SplitView {
   pub fn new(id_salt: impl egui::AsIdSalt) -> Self {
     SplitView {
       id: egui::IdSalt::new(id_salt),
-      left_width: 330.0,
-      gap: 14.0,
+      left_width: SPLIT_LEFT_WIDTH,
+      gap: SPLIT_GAP,
       show_left: true,
     }
   }
@@ -330,9 +333,9 @@ impl GridLayout {
   pub fn new(id_salt: impl egui::AsIdSalt) -> Self {
     GridLayout {
       id: egui::IdSalt::new(id_salt),
-      columns: 3,
-      min_column_width: 220.0,
-      gap: 12.0,
+      columns: GRID_COLUMNS,
+      min_column_width: GRID_MIN_COLUMN_WIDTH,
+      gap: GRID_GAP,
       masonry: false,
     }
   }
@@ -394,7 +397,11 @@ impl GridLayout {
     let bottom = if cells.masonry {
       // Each column's top is one gap below its last cell.
       let lowest = cells.column_tops.iter().copied().fold(cells.origin.y, f32::max);
-      if cells.index > 0 { lowest - cells.gap } else { lowest }
+      if cells.index > 0 {
+        lowest - cells.gap
+      } else {
+        lowest
+      }
     } else {
       cells.row_top + cells.row_height
     };
@@ -464,7 +471,7 @@ impl Form {
     Form {
       title: None,
       id: egui::IdSalt::new(id_salt),
-      label_width: 130.0,
+      label_width: FORM_LABEL_WIDTH,
     }
   }
 
@@ -489,7 +496,7 @@ impl Form {
       group_heading(ui, title);
     }
 
-    egui::Grid::new(self.id).num_columns(2).min_col_width(self.label_width).spacing([12.0, 6.0]).show(ui, add_rows).inner
+    egui::Grid::new(self.id).num_columns(2).min_col_width(self.label_width).spacing(FORM_SPACING).show(ui, add_rows).inner
   }
 
 

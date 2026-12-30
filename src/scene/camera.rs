@@ -5,15 +5,10 @@
 use eframe::egui;
 use egui::{Pos2, Rect};
 
-use crate::scene::math::{Vec3, add, dot, scale, sub};
+use crate::scene::math::{Vec3, add, dot, norm, scale, sub};
+use crate::utils::constants::{CAMERA_DISTANCE, CAMERA_NEAREST_GAP, CAMERA_PITCH_DEFAULT, CAMERA_PITCH_LIMIT, CAMERA_YAW_DEFAULT, CAMERA_ZOOM_RANGE};
 
 
-
-
-
-// ==================== CONSTANTS ====================
-/// Points closer to the camera than this fraction of the scene's half-size are not drawn.
-const NEAREST_GAP: f64 = 1e-3;
 
 
 
@@ -38,9 +33,9 @@ pub struct OrbitCamera {
 
 impl OrbitCamera {
   /// Largest elevation, just short of straight up or down \[rad\].
-  pub const PITCH_LIMIT: f64 = 1.5;
+  pub const PITCH_LIMIT: f64 = CAMERA_PITCH_LIMIT;
   /// Allowed zoom range.
-  pub const ZOOM_RANGE: (f64, f64) = (0.2, 20.0);
+  pub const ZOOM_RANGE: (f64, f64) = CAMERA_ZOOM_RANGE;
 
 
   /// Camera looking at the origin from `yaw` and `pitch` \[rad\]; that is also its home view.
@@ -50,7 +45,7 @@ impl OrbitCamera {
       yaw,
       pitch,
       zoom: 1.0,
-      distance: 6.0,
+      distance: CAMERA_DISTANCE,
       home: ([0.0; 3], yaw, pitch),
     }
   }
@@ -125,7 +120,7 @@ impl OrbitCamera {
       center: rect.center(),
       pixels_per_unit: self.pixels_per_unit(rect, extent),
       distance: self.distance * extent,
-      nearest: NEAREST_GAP * extent,
+      nearest: CAMERA_NEAREST_GAP * extent,
     }
   }
 }
@@ -179,23 +174,26 @@ impl Projector {
       let camera = add(self.target, scale(self.toward, self.distance));
       // A pixel covers more world units farther away: the margin at the farthest corner of the box.
       let farthest = [0, 1, 2].map(|axis| (min[axis] - camera[axis]).abs().max((max[axis] - camera[axis]).abs()));
-      margin *= dot(farthest, farthest).sqrt() / self.distance;
+      margin *= norm(farthest) / self.distance;
       (camera, sub(on_plane, camera))
     } else {
       (on_plane, scale(self.toward, -1.0))
     };
 
     // The part of the line between each pair of sides; it crosses the box where the three parts overlap.
-    let (mut enter, mut leave) = (f64::NEG_INFINITY, f64::INFINITY);
+    let mut enter = f64::NEG_INFINITY;
+    let mut leave = f64::INFINITY;
     for axis in 0..3 {
-      let (low, high) = (min[axis] - margin - start[axis], max[axis] + margin - start[axis]);
+      let low = min[axis] - margin - start[axis];
+      let high = max[axis] + margin - start[axis];
       if direction[axis] == 0.0 {
         if low > 0.0 || high < 0.0 {
           return false;
         }
         continue;
       }
-      let (a, b) = (low / direction[axis], high / direction[axis]);
+      let a = low / direction[axis];
+      let b = high / direction[axis];
       enter = enter.max(a.min(b));
       leave = leave.min(a.max(b));
     }
@@ -206,6 +204,6 @@ impl Projector {
 
 impl Default for OrbitCamera {
   fn default() -> Self {
-    Self::new(2.2, 0.45)
+    Self::new(CAMERA_YAW_DEFAULT, CAMERA_PITCH_DEFAULT)
   }
 }

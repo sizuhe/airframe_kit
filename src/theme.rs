@@ -4,11 +4,11 @@
 //!
 //! ```ignore
 //! // Once, when the app starts (e.g. in the eframe creation closure):
-//! airframe::Theme::default().install(&creation.egui_ctx);
+//! airframe_kit::Theme::default().install(&creation.egui_ctx);
 //! // Own colours, and a custom font (any TTF / OTF file):
-//! airframe::Theme::from_colors(light, dark).font("Inter", include_bytes!("../assets/Inter-Regular.ttf")).install(&ctx);
+//! airframe_kit::Theme::from_colors(light, dark).font("Inter", include_bytes!("../assets/Inter-Regular.ttf")).install(&ctx);
 //! // In a component:
-//! let colors = airframe::palette(ui);
+//! let colors = airframe_kit::palette(ui);
 //! ```
 
 
@@ -18,63 +18,19 @@ use std::sync::{Arc, OnceLock};
 use eframe::egui;
 use egui::{Color32, Context, Id};
 
-use crate::color::{CONTRAST_GRAPHICS, CONTRAST_TEXT, contrast_ratio, mix, oklch, relative_luminance, to_oklch, with_contrast, with_contrast_towards};
+use crate::color::{contrast_ratio, mix, oklch, relative_luminance, to_oklch, with_contrast, with_contrast_towards};
+use crate::utils::constants::{
+  COLOR_CONTRAST_GRAPHICS, COLOR_CONTRAST_TEXT, THEME_ACCENT_TINT, THEME_BORDER_ACTIVE_MIX, THEME_BORDER_HOVER_MIX, THEME_BORDER_MIX, THEME_CARD_MARGIN, THEME_CLASSIC_DARK,
+  THEME_CLASSIC_LIGHT, THEME_CONTROL_MIX, THEME_DARK_LUMINANCE, THEME_GROUP_SIZE, THEME_HEADING_SIZE, THEME_HUE_ERROR, THEME_HUE_INFO, THEME_HUE_SERIES, THEME_HUE_SUCCESS,
+  THEME_HUE_WARNING, THEME_ICON_SIZE, THEME_ID, THEME_MENU_MARGIN, THEME_ON_ACCENT_CONTRAST, THEME_RADIUS, THEME_RADIUS_SMALL, THEME_SCENE_AXIS_MIX, THEME_SCENE_GRID_MIX,
+  THEME_SERIES_CHROMA_EXTRA, THEME_SERIES_LIGHTNESS, THEME_STATUS_CHROMA_OFFSET, THEME_STATUS_CHROMA_RANGE, THEME_STATUS_LIGHTNESS, THEME_STRIPE_MIX, THEME_SURFACE_MIX,
+  THEME_TEXT_MIX, THEME_TEXT_WEAK_MIX, THEME_TITLE_SIZE, THEME_WARM_DARK, THEME_WARM_LIGHT, THEME_WINDOW_CLOSE, THEME_WINDOW_INACTIVE, THEME_WINDOW_MAXIMIZE,
+  THEME_WINDOW_MINIMIZE,
+};
+// Public name of the hover darkening of the window buttons, kept for apps that use it.
+pub use crate::utils::constants::THEME_HOVER_DARKEN as HOVER_DARKEN;
 
 
-
-
-
-// ==================== CONSTANTS ====================
-/// Key under which the installed theme is stored in egui's memory.
-const THEME_ID: &str = "airframe_theme";
-
-/// Hover colours of the window buttons are this fraction of the normal brightness.
-pub const HOVER_DARKEN: f32 = 0.8;
-
-/// Backgrounds with a lower relative luminance than this are dark mode (0 black, 1 white).
-const DARK_LUMINANCE: f32 = 0.18;
-
-/// How far cards and panels go from the background towards the secondary background (0 to 1).
-const SURFACE_MIX: f32 = 0.4;
-/// How far borders go from the secondary background towards the text (0 to 1).
-const BORDER_MIX: f32 = 0.16;
-/// How far normal and weak text go from the main text towards the background (0 to 1), before the contrast check.
-const TEXT_MIX: f32 = 0.15;
-const TEXT_WEAK_MIX: f32 = 0.45;
-/// How far button fills go from the card colour towards the text: normal, hovered, pressed (0 to 1).
-const CONTROL_MIX: [f32; 3] = [0.08, 0.16, 0.24];
-/// How far table stripes go from the card colour towards the text (0 to 1).
-const STRIPE_MIX: f32 = 0.04;
-/// How far the 3D floor grid and axes go from the background towards the text (0 to 1).
-const SCENE_GRID_MIX: f32 = 0.13;
-const SCENE_AXIS_MIX: f32 = 0.35;
-
-/// Hues of the status colours in Oklch \[°\]: red, amber, green, blue.
-const HUE_ERROR: f32 = 27.0;
-const HUE_WARNING: f32 = 70.0;
-const HUE_SUCCESS: f32 = 150.0;
-const HUE_INFO: f32 = 245.0;
-/// Hues of the data series in Oklch \[°\]; the first three are the X, Y, Z axis colours (red, green, blue).
-const HUE_SERIES: [f32; 8] = [27.0, 150.0, 250.0, 60.0, 305.0, 95.0, 350.0, 200.0];
-/// Oklch lightness of status and series colours in dark and light mode, before the contrast check.
-const STATUS_LIGHTNESS: [f32; 2] = [0.74, 0.55];
-const SERIES_LIGHTNESS: [f32; 2] = [0.70, 0.60];
-/// Chroma of status colours: this plus the accent's chroma, within the range, so muted themes get muted status colours.
-const STATUS_CHROMA_OFFSET: f32 = 0.06;
-const STATUS_CHROMA_RANGE: (f32, f32) = (0.07, 0.12);
-/// Data series are this much more saturated than status colours, so lines and points stay easy to tell apart.
-const SERIES_CHROMA_EXTRA: f32 = 0.01;
-/// Space between the edges of popups and menus and their contents \[px\].
-const MENU_MARGIN: i8 = 8;
-
-/// Contrast of the text on accent fills: a shade of the accent itself, towards the background's side (white on blue in light mode) when that is readable, otherwise towards the other side.
-const ON_ACCENT_CONTRAST: f32 = 5.0;
-/// Window buttons as in the WhiteSur GTK theme, for dark and light mode: close, minimise, maximise, and all three while the window is not focused.
-/// See <https://github.com/vinceliuice/WhiteSur-gtk-theme> (`src/sass/_colors.scss`, `$wm_button_*_bg`).
-const WINDOW_CLOSE: [Color32; 2] = [hex(0xE9524A), hex(0xFE6254)];
-const WINDOW_MINIMIZE: [Color32; 2] = [hex(0xF1AE1B), hex(0xFDC92D)];
-const WINDOW_MAXIMIZE: [Color32; 2] = [hex(0x59C837), hex(0x28D33F)];
-const WINDOW_INACTIVE: [Color32; 2] = [hex(0x5D5D5D), hex(0xCECECE)];
 
 
 
@@ -135,37 +91,14 @@ pub struct ThemeColors {
 
 
 impl ThemeColors {
-  /// Warm, dark: slate, grey, sand and parchment. The sand is `#948979` made a little lighter and more saturated, so it stands out.
-  pub const WARM_DARK: ThemeColors = ThemeColors {
-    background: hex(0x222831),
-    secondary: hex(0x393E46),
-    accent: hex(0xB29973),
-    text: hex(0xDFD0B8),
-  };
-
-  /// Warm, light: cream, warm grey, blue and slate (the dark background).
-  pub const WARM_LIGHT: ThemeColors = ThemeColors {
-    background: hex(0xF5EDE3),
-    secondary: hex(0xDED6C9),
-    accent: hex(0x3A6EA5),
-    text: hex(0x222831),
-  };
-
+  /// Warm, dark: slate, grey, sand and parchment.
+  pub const WARM_DARK: ThemeColors = THEME_WARM_DARK;
+  /// Warm, light: cream, warm grey, blue and slate.
+  pub const WARM_LIGHT: ThemeColors = THEME_WARM_LIGHT;
   /// Classic, dark: near black, dark grey, deep blue, white (Airframe's first look).
-  pub const CLASSIC_DARK: ThemeColors = ThemeColors {
-    background: hex(0x0A0A0A),
-    secondary: hex(0x282828),
-    accent: hex(0x1A6A94),
-    text: hex(0xFFFFFF),
-  };
-
-  /// Classic, light: white, light grey, blue (the lightest that keeps white text on it readable), dark blue-grey.
-  pub const CLASSIC_LIGHT: ThemeColors = ThemeColors {
-    background: hex(0xFFFFFF),
-    secondary: hex(0xE8E8E8),
-    accent: hex(0x2A7CB7),
-    text: hex(0x1E2A36),
-  };
+  pub const CLASSIC_DARK: ThemeColors = THEME_CLASSIC_DARK;
+  /// Classic, light: white, light grey, blue, dark blue-grey.
+  pub const CLASSIC_LIGHT: ThemeColors = THEME_CLASSIC_LIGHT;
 }
 
 
@@ -212,27 +145,30 @@ impl Palette {
   /// Derives a full palette from four colours. Dark or light mode follows the background. Derived colours are mixes and lightness changes of the four (status and series colours keep their usual hues so red still means error, but take the theme's saturation), and text colours are pushed until they reach WCAG AA contrast on cards and bars. The window buttons always use the WhiteSur colours.
   pub fn from_colors(colors: ThemeColors) -> Palette {
     let ThemeColors { background, secondary, accent, text } = colors;
-    let dark = relative_luminance(background) < DARK_LUMINANCE;
+    let dark = relative_luminance(background) < THEME_DARK_LUMINANCE;
     let mode = if dark {
       0
     } else {
       1
     };
 
-    let surface = mix(background, secondary, SURFACE_MIX);
+    let surface = mix(background, secondary, THEME_SURFACE_MIX);
     // Secondary text must also be readable on whichever of cards and bars is closer to the text colour.
     let closest = if contrast_ratio(text, surface) < contrast_ratio(text, secondary) {
       surface
     } else {
       secondary
     };
-    let text_normal = with_contrast(mix(text, background, TEXT_MIX), closest, CONTRAST_TEXT);
-    let text_weak = with_contrast(mix(text, background, TEXT_WEAK_MIX), closest, CONTRAST_TEXT);
+    let text_normal = with_contrast(mix(text, background, THEME_TEXT_MIX), closest, COLOR_CONTRAST_TEXT);
+    let text_weak = with_contrast(mix(text, background, THEME_TEXT_WEAK_MIX), closest, COLOR_CONTRAST_TEXT);
 
-    let chroma = (STATUS_CHROMA_OFFSET + to_oklch(accent)[1]).clamp(STATUS_CHROMA_RANGE.0, STATUS_CHROMA_RANGE.1);
-    let status = |hue: f32| with_contrast(oklch(STATUS_LIGHTNESS[mode], chroma, hue), surface, CONTRAST_TEXT);
-    let (success, warning, error, info) = (status(HUE_SUCCESS), status(HUE_WARNING), status(HUE_ERROR), status(HUE_INFO));
-    let series = HUE_SERIES.map(|hue| with_contrast(oklch(SERIES_LIGHTNESS[mode], chroma + SERIES_CHROMA_EXTRA, hue), background, CONTRAST_GRAPHICS));
+    let chroma = (THEME_STATUS_CHROMA_OFFSET + to_oklch(accent)[1]).clamp(THEME_STATUS_CHROMA_RANGE.0, THEME_STATUS_CHROMA_RANGE.1);
+    let status = |hue: f32| with_contrast(oklch(THEME_STATUS_LIGHTNESS[mode], chroma, hue), surface, COLOR_CONTRAST_TEXT);
+    let success = status(THEME_HUE_SUCCESS);
+    let warning = status(THEME_HUE_WARNING);
+    let error = status(THEME_HUE_ERROR);
+    let info = status(THEME_HUE_INFO);
+    let series = THEME_HUE_SERIES.map(|hue| with_contrast(oklch(THEME_SERIES_LIGHTNESS[mode], chroma + THEME_SERIES_CHROMA_EXTRA, hue), background, COLOR_CONTRAST_GRAPHICS));
 
     Palette {
       accent,
@@ -242,30 +178,30 @@ impl Palette {
         } else {
           (Color32::WHITE, true)
         };
-        let towards_background = contrast_ratio(accent, extreme) >= CONTRAST_TEXT;
-        with_contrast_towards(accent, accent, ON_ACCENT_CONTRAST, lighter == towards_background)
+        let towards_background = contrast_ratio(accent, extreme) >= COLOR_CONTRAST_TEXT;
+        with_contrast_towards(accent, accent, THEME_ON_ACCENT_CONTRAST, lighter == towards_background)
       },
       background,
       surface,
       chrome: secondary,
-      border: mix(secondary, text, BORDER_MIX),
+      border: mix(secondary, text, THEME_BORDER_MIX),
       text: text_normal,
       text_strong: text,
       text_weak,
-      control: mix(surface, text, CONTROL_MIX[0]),
-      control_hover: mix(surface, text, CONTROL_MIX[1]),
-      control_active: mix(surface, text, CONTROL_MIX[2]),
+      control: mix(surface, text, THEME_CONTROL_MIX[0]),
+      control_hover: mix(surface, text, THEME_CONTROL_MIX[1]),
+      control_active: mix(surface, text, THEME_CONTROL_MIX[2]),
       success,
       warning,
       error,
       info,
-      window_close: WINDOW_CLOSE[mode],
-      window_minimize: WINDOW_MINIMIZE[mode],
-      window_maximize: WINDOW_MAXIMIZE[mode],
-      window_inactive: WINDOW_INACTIVE[mode],
+      window_close: THEME_WINDOW_CLOSE[mode],
+      window_minimize: THEME_WINDOW_MINIMIZE[mode],
+      window_maximize: THEME_WINDOW_MAXIMIZE[mode],
+      window_inactive: THEME_WINDOW_INACTIVE[mode],
       series,
-      scene_grid: mix(background, text, SCENE_GRID_MIX),
-      scene_axis: mix(background, text, SCENE_AXIS_MIX),
+      scene_grid: mix(background, text, THEME_SCENE_GRID_MIX),
+      scene_axis: mix(background, text, THEME_SCENE_AXIS_MIX),
     }
   }
 
@@ -347,14 +283,14 @@ impl Theme {
       dark: Palette::from_colors(dark),
       font: None,
       monospace_font: None,
-      radius: 6,
-      radius_small: 3,
-      card_margin: 14,
-      icon_size: 16.0,
-      title_size: 17.0,
-      heading_size: 15.0,
-      group_size: 11.5,
-      accent_tint: 0.10,
+      radius: THEME_RADIUS,
+      radius_small: THEME_RADIUS_SMALL,
+      card_margin: THEME_CARD_MARGIN,
+      icon_size: THEME_ICON_SIZE,
+      title_size: THEME_TITLE_SIZE,
+      heading_size: THEME_HEADING_SIZE,
+      group_size: THEME_GROUP_SIZE,
+      accent_tint: THEME_ACCENT_TINT,
     }
   }
 
@@ -433,7 +369,7 @@ impl Theme {
     visuals.selection.stroke.color = palette.on_accent;
     visuals.hyperlink_color = palette.info;
     visuals.weak_text_color = Some(palette.text_weak);
-    visuals.faint_bg_color = mix(palette.surface, palette.text_strong, STRIPE_MIX);
+    visuals.faint_bg_color = mix(palette.surface, palette.text_strong, THEME_STRIPE_MIX);
     visuals.extreme_bg_color = palette.background;
     visuals.code.bg_color = palette.chrome;
     visuals.window_fill = palette.surface;
@@ -445,7 +381,7 @@ impl Theme {
     visuals.window_corner_radius = egui::CornerRadius::same(self.radius);
     visuals.menu_corner_radius = egui::CornerRadius::same(self.radius);
     // Popups and menus: a little more room between their edges and their contents.
-    style.spacing.menu_margin = egui::Margin::same(MENU_MARGIN);
+    style.spacing.menu_margin = egui::Margin::same(THEME_MENU_MARGIN);
 
     let widgets = &mut visuals.widgets;
     widgets.noninteractive.bg_fill = palette.surface;
@@ -456,8 +392,8 @@ impl Theme {
     let radius = egui::CornerRadius::same(self.radius_small);
     let states = [
       (&mut widgets.inactive, palette.control, palette.border),
-      (&mut widgets.hovered, palette.control_hover, mix(palette.border, palette.text_strong, 0.3)),
-      (&mut widgets.active, palette.control_active, mix(palette.border, palette.text_strong, 0.5)),
+      (&mut widgets.hovered, palette.control_hover, mix(palette.border, palette.text_strong, THEME_BORDER_HOVER_MIX)),
+      (&mut widgets.active, palette.control_active, mix(palette.border, palette.text_strong, THEME_BORDER_ACTIVE_MIX)),
       (&mut widgets.open, palette.control_hover, palette.border),
     ];
     for (widget, fill, stroke) in states {

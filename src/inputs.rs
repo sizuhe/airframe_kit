@@ -19,22 +19,12 @@ use crate::choice::{self, Choice};
 use crate::icons::{self, CARET_DOWN, MAGNIFYING_GLASS, MINUS, PLUS};
 use crate::layout::{fills_width, own_width};
 use crate::theme::{Theme, palette};
+use crate::utils::constants::{
+  BORDER_WIDTH, COMBOBOX_LIST_HEIGHT, COMBOBOX_WIDTH, LIST_ROW_GAP, LIST_ROW_HEIGHT, LIST_ROW_PADDING, NUMBER_DRAG_DIVISOR, NUMBER_STEPPER_GAP, NUMBER_STEPPER_SIZE, OUTLINE_WIDTH_STRONG,
+  PICKER_CARET_SCALE, PICKER_HEIGHT, SLIDER_VALUE_TOLERANCE, TEXT_INPUT_HEIGHT, TEXT_INPUT_ICON_SCALE, TEXT_INPUT_PADDING, TEXT_SIZE_SMALL,
+};
 
 
-
-
-
-// ==================== CONSTANTS ====================
-/// Rows of drop-down lists and menus: height, space between the row edges and its text, and gap between rows \[px\].
-pub(crate) const LIST_ROW_HEIGHT: f32 = 26.0;
-pub(crate) const LIST_ROW_PADDING: f32 = 10.0;
-pub(crate) const LIST_ROW_GAP: f32 = 2.0;
-
-/// Height of the button that opens a [`Select`] or [`Combobox`] \[px\].
-const PICKER_HEIGHT: f32 = 24.0;
-
-/// Change in the width of a slider's value that is worth laying it out again \[px\].
-const SLIDER_VALUE_TOLERANCE: f32 = 0.5;
 
 
 
@@ -71,7 +61,7 @@ fn picker_button(ui: &mut Ui, text: &str, width: Option<f32>, full_width: bool, 
   let theme = Theme::get(ui.ctx());
   let font = TextStyle::Button.resolve(ui.style());
   let (_, text_width) = icons::label_layout(ui.painter(), None, text, &font, colors.text_strong);
-  let caret_size = theme.icon_size * 0.85;
+  let caret_size = theme.icon_size * PICKER_CARET_SCALE;
   let width = match width {
     Some(width) => width,
     None if fills_width(ui, full_width) => ui.available_width(),
@@ -110,12 +100,6 @@ pub struct TextInput<'a> {
 
 
 impl<'a> TextInput<'a> {
-  /// Height of the field \[px\].
-  const HEIGHT: f32 = 28.0;
-  /// Space between the edges and the icon or text \[px\].
-  const PADDING: f32 = 8.0;
-
-
   pub fn new(text: &'a mut String) -> Self {
     TextInput {
       text,
@@ -163,19 +147,19 @@ impl Widget for TextInput<'_> {
     let width = self.width.unwrap_or(ui.available_width());
 
     // Fixed-height box painted by hand; the icon and the text are centred vertically in it.
-    let (rect, background) = ui.allocate_exact_size(Vec2::new(width, TextInput::HEIGHT), egui::Sense::click());
+    let (rect, background) = ui.allocate_exact_size(Vec2::new(width, TEXT_INPUT_HEIGHT), egui::Sense::click());
     ui.painter().rect_filled(rect, theme.radius_small, colors.background);
     let text_left = match self.icon {
       Some(icon) => {
-        let center = egui::pos2(rect.left() + TextInput::PADDING + (theme.icon_size / 2.0), rect.center().y);
-        crate::icons::paint(ui.painter(), center, icon, theme.icon_size * 0.9, colors.text_weak);
-        rect.left() + (2.0 * TextInput::PADDING) + theme.icon_size
+        let center = egui::pos2(rect.left() + TEXT_INPUT_PADDING + (theme.icon_size / 2.0), rect.center().y);
+        crate::icons::paint(ui.painter(), center, icon, theme.icon_size * TEXT_INPUT_ICON_SCALE, colors.text_weak);
+        rect.left() + (2.0 * TEXT_INPUT_PADDING) + theme.icon_size
       }
-      None => rect.left() + TextInput::PADDING,
+      None => rect.left() + TEXT_INPUT_PADDING,
     };
     // egui centres the text's line box; moved down so its capitals sit on the middle line, level with the icon.
     let shift = icons::cap_offset(ui.painter(), &TextStyle::Body.resolve(ui.style()));
-    let text_rect = egui::Rect::from_min_max(egui::pos2(text_left, rect.top() + shift), egui::pos2(rect.right() - TextInput::PADDING, rect.bottom() + shift));
+    let text_rect = egui::Rect::from_min_max(egui::pos2(text_left, rect.top() + shift), egui::pos2(rect.right() - TEXT_INPUT_PADDING, rect.bottom() + shift));
 
     let edit = egui::TextEdit::singleline(self.text)
       .hint_text(self.placeholder)
@@ -196,9 +180,9 @@ impl Widget for TextInput<'_> {
     }
 
     let border = if response.has_focus() {
-      egui::Stroke::new(1.5, colors.accent)
+      egui::Stroke::new(OUTLINE_WIDTH_STRONG, colors.accent)
     } else {
-      egui::Stroke::new(1.0, colors.border)
+      egui::Stroke::new(BORDER_WIDTH, colors.border)
     };
     ui.painter().rect_stroke(rect, theme.radius_small, border, egui::StrokeKind::Inside);
 
@@ -288,7 +272,8 @@ impl<'a, Number: Numeric> NumberInput<'a, Number> {
 impl<Number: Numeric> Widget for NumberInput<'_, Number> {
   fn ui(self, ui: &mut Ui) -> Response {
     let NumberInput { value, scale, range, step, decimals, unit, steppers, full_width } = self;
-    let (min, max) = (*range.start(), *range.end());
+    let min = *range.start();
+    let max = *range.end();
     let suffix = if unit.is_empty() {
       String::new()
     } else {
@@ -298,8 +283,8 @@ impl<Number: Numeric> Widget for NumberInput<'_, Number> {
     let fill = fills_width(ui, full_width);
 
     ui.horizontal(|ui| {
-      ui.spacing_mut().item_spacing.x = 2.0;
-      let stepper = |ui: &mut Ui, icon: &str| ui.add(egui::Button::new(RichText::new(icon).size(11.0)).min_size(Vec2::splat(20.0)));
+      ui.spacing_mut().item_spacing.x = NUMBER_STEPPER_GAP;
+      let stepper = |ui: &mut Ui, icon: &str| ui.add(egui::Button::new(RichText::new(icon).size(TEXT_SIZE_SMALL)).min_size(Vec2::splat(NUMBER_STEPPER_SIZE)));
 
       let mut change = 0.0;
       let mut response = None;
@@ -318,7 +303,7 @@ impl<Number: Numeric> Widget for NumberInput<'_, Number> {
           value.to_f64() * scale
         })
         .range(range.clone())
-        .speed(step / 10.0)
+        .speed(step / NUMBER_DRAG_DIVISOR)
         .suffix(suffix);
       if let Some(decimals) = decimals {
         drag = drag.fixed_decimals(decimals);
@@ -584,12 +569,6 @@ pub struct Combobox<'a> {
 
 
 impl<'a> Combobox<'a> {
-  /// Most options listed at once; the rest scroll.
-  const LIST_HEIGHT: f32 = 220.0;
-  /// Width unless given \[px\].
-  const WIDTH: f32 = 200.0;
-
-
   pub fn new(id_salt: impl egui::AsIdSalt, selected: &'a mut usize, options: &'a [String]) -> Self {
     Combobox {
       id_salt: egui::IdSalt::new(id_salt),
@@ -628,7 +607,7 @@ impl<'a> Combobox<'a> {
 impl Widget for Combobox<'_> {
   fn ui(self, ui: &mut Ui) -> Response {
     let current = self.options.get(*self.selected).map_or("", String::as_str);
-    let mut response = ui.push_id(self.id_salt, |ui| picker_button(ui, current, self.width, self.full_width, Self::WIDTH)).inner;
+    let mut response = ui.push_id(self.id_salt, |ui| picker_button(ui, current, self.width, self.full_width, COMBOBOX_WIDTH)).inner;
 
     // The filter text lives in egui's memory while the popup is open.
     let filter_id = response.id.with("filter");
@@ -644,7 +623,7 @@ impl Widget for Combobox<'_> {
         ui.separator();
 
         let needle = filter.to_lowercase();
-        egui::ScrollArea::vertical().max_height(Self::LIST_HEIGHT).show(ui, |ui| {
+        egui::ScrollArea::vertical().max_height(COMBOBOX_LIST_HEIGHT).show(ui, |ui| {
           ui.spacing_mut().item_spacing.y = LIST_ROW_GAP;
           for (index, option) in self.options.iter().enumerate() {
             if !option.to_lowercase().contains(&needle) {

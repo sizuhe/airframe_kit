@@ -1,10 +1,10 @@
 //! Airframe: a reusable component kit on top of egui / eframe, first built for the Helmholtz cage builder.
 //!
-//! Add it to an app with `airframe_kit = { git = "https://github.com/sizuhe/airframe_kit", tag = "v0.1.0" }` and see every component with `cargo run --example gallery`.
+//! Add it to an app with `airframe_kit = { git = "https://github.com/sizuhe/airframe_kit", tag = "v0.x.x" }` (the latest release tag) and see every component with `cargo run --example gallery`.
 //!
 //! # Conventions
 //! * **Builders.** Every component is a struct built with `Component::new(...)` and chained options. Simple widgets implement [`egui::Widget`](eframe::egui::Widget) (`ui.add(Button::primary("Save"))`); containers have `.show(ui, |ui| ...)`.
-//! * **Theme.** Colours, fonts, radii and sizes come from the [`Theme`] installed with [`Theme::install`], never from literals inside components. A theme is made from four colours per mode ([`ThemeColors`]); [`palette`] gives the derived colours of the current light / dark mode.
+//! * **Theme.** Colours, fonts, radii and sizes come from the [`Theme`] installed with [`Theme::install`] and from the constants in `src/utils/constants.rs`, never from literals inside components. A theme is made from four colours per mode ([`ThemeColors`]); [`palette`] gives the derived colours of the current light / dark mode.
 //! * **Tones.** Components that carry meaning take a [`Tone`]: neutral, accent, success, warning, error or info.
 //! * **Icons.** [`icons`] re-exports the Phosphor icon font: any icon constant can go in any text.
 //! * **egui first.** When egui already has a good widget, Airframe only styles it or adds a label; components are written from scratch only when egui has nothing equivalent or the design needs it.
@@ -61,6 +61,7 @@ mod overlay;
 pub mod samples;
 pub mod scene;
 pub mod theme;
+pub(crate) mod utils;
 pub mod window;
 
 pub use app_window::AppWindow;

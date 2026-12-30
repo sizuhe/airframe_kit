@@ -13,21 +13,9 @@ use egui_plot::{ClosestElem, PlotBounds, PlotGeometry, PlotItem, PlotItemBase, P
 use crate::charts::SeriesData;
 use crate::scene::gpu::{self, GpuFrame, GpuView};
 use crate::scene::primitives::{Dot, Geometry, Layer, Segment};
+use crate::utils::constants::{CHART_GPU_HIGHLIGHT_DOT, CHART_GPU_HIGHLIGHT_LINE, CHART_GPU_MAX_SCALE, CHART_GPU_MIN_POINTS};
 
 
-
-
-
-// ==================== CONSTANTS ====================
-/// Series with fewer points than this are drawn by egui_plot.
-pub(crate) const MIN_POINTS: usize = 2_000;
-
-/// Largest scale \[px per half of the data range\] at which the GPU's 32-bit positions are still exact to about a quarter of a pixel.
-const MAX_SCALE: f64 = 4e6;
-
-/// How much bigger dots and lines are while highlighted, as egui_plot does it.
-const HIGHLIGHT_DOT: f32 = std::f32::consts::SQRT_2;
-const HIGHLIGHT_LINE: f32 = 2.0;
 
 
 
@@ -107,7 +95,7 @@ pub(crate) struct GpuSeries<'a> {
 impl<'a> GpuSeries<'a> {
   /// Series `name` for the chart, or its points back when egui_plot has to draw them: too few to matter, zoomed in so far that 32-bit positions are too coarse, or no GPU. `id` must be unique in the app and the same in every frame.
   pub(crate) fn new(name: String, points: SeriesData<'a>, color: Color32, mark: Mark, id: Id, plot_ui: &PlotUi<'_>) -> Result<Self, SeriesData<'a>> {
-    if points.points().len() < MIN_POINTS {
+    if points.points().len() < CHART_GPU_MIN_POINTS {
       return Err(points);
     }
     let limits = points.limits();
@@ -117,7 +105,7 @@ impl<'a> GpuSeries<'a> {
     for axis in 0..2 {
       let half_range = (limits[1][axis] - limits[0][axis]) / 2.0;
       // Not finite when no point is.
-      if !half_range.is_finite() || (!follows[axis] && (half_range * scale[axis]).abs() > MAX_SCALE) {
+      if !half_range.is_finite() || (!follows[axis] && (half_range * scale[axis]).abs() > CHART_GPU_MAX_SCALE) {
         return Err(points);
       }
     }
@@ -133,8 +121,8 @@ impl<'a> GpuSeries<'a> {
   pub(crate) fn highlight(mut self, highlight: bool) -> Self {
     if highlight {
       self.mark = match self.mark {
-        Mark::Dots(radius) => Mark::Dots(radius * HIGHLIGHT_DOT),
-        Mark::Path(width) => Mark::Path(width * HIGHLIGHT_LINE),
+        Mark::Dots(radius) => Mark::Dots(radius * CHART_GPU_HIGHLIGHT_DOT),
+        Mark::Path(width) => Mark::Path(width * CHART_GPU_HIGHLIGHT_LINE),
       };
     }
     self
@@ -162,7 +150,8 @@ impl<'a> GpuSeries<'a> {
 impl PlotItem for GpuSeries<'_> {
   fn shapes(&self, ui: &Ui, transform: &PlotTransform, shapes: &mut Vec<Shape>) {
     let Uploaded { middle, half_range, layers, .. } = self.uploaded(ui);
-    let (bounds, per_value) = (transform.bounds(), transform.dpos_dvalue());
+    let bounds = transform.bounds();
+    let per_value = transform.dpos_dvalue();
     let center = [0, 1].map(|axis| (((bounds.min()[axis] + bounds.max()[axis]) / 2.0) - middle[axis]) / half_range[axis]);
     // Screen y grows downwards, the view's upwards.
     let scale = [half_range[0] * per_value[0], -(half_range[1] * per_value[1])];
@@ -204,13 +193,16 @@ impl PlotItem for GpuSeries<'_> {
 
 
   fn find_closest(&self, pointer: Pos2, transform: &PlotTransform) -> Option<ClosestElem> {
-    let (at, scale) = (transform.value_from_position(pointer), transform.dpos_dvalue());
+    let at = transform.value_from_position(pointer);
+    let scale = transform.dpos_dvalue();
     let distance = |point: &[f64; 2]| ((point[0] - at.x) * scale[0]).powf(2.0) + ((point[1] - at.y) * scale[1]).powf(2.0);
-    let (mut closest, mut lowest) = (None, f64::INFINITY);
+    let mut closest = None;
+    let mut lowest = f64::INFINITY;
     for point in self.points.points() {
       let distance = distance(point);
       if distance < lowest {
-        (closest, lowest) = (Some(point), distance);
+        closest = Some(point);
+        lowest = distance;
       }
     }
     let point = closest?;

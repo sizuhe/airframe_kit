@@ -65,9 +65,7 @@ mod windows {
   use windows_sys::Win32::UI::WindowsAndMessaging::{HTMAXBUTTON, WM_MOUSEMOVE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE};
 
   use super::ButtonEvents;
-
-  /// Identifier of this subclass on the window (any number unique to the app).
-  const SUBCLASS_ID: usize = 0x4843_4200;
+  use crate::utils::constants::WINDOW_SNAP_SUBCLASS_ID;
 
   /// Maximise button in physical pixels from the top-left corner of the window: [left, top, right, bottom].
   static BUTTON: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
@@ -95,7 +93,7 @@ mod windows {
     let hwnd = handle.hwnd.get() as HWND;
 
     // SAFETY: `hwnd` is this app's live main window. The subclass procedure only reads and writes atomics and passes every message it does not answer to `DefSubclassProc`.
-    let installed = unsafe { SetWindowSubclass(hwnd, Some(subclass_procedure), SUBCLASS_ID, 0) };
+    let installed = unsafe { SetWindowSubclass(hwnd, Some(subclass_procedure), WINDOW_SNAP_SUBCLASS_ID, 0) };
     INSTALLED.store(installed != 0, Ordering::Relaxed);
   }
 

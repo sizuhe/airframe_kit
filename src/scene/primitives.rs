@@ -5,7 +5,6 @@
 
 
 use std::hash::{Hash, Hasher};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
@@ -15,14 +14,12 @@ use egui::{Color32, Stroke};
 use crate::scene::colormap::Colormap;
 use crate::scene::math::{Vec3, add, norm, scale};
 use crate::theme::Palette;
+use crate::utils::constants::{
+  SCENE_AXIS_LABEL_OFFSET, SCENE_AXIS_LABEL_SIZE, SCENE_AXIS_WIDTH, SCENE_BLOCK_ELEMENTS, SCENE_DYNAMIC_LAYER, SCENE_FIELD_ARROW_WIDTH, SCENE_GRID_ROUND_STEPS, SCENE_GRID_WIDTH,
+};
+use crate::utils::ids::next_unique_id;
 
 
-
-
-
-// ==================== CONSTANTS ====================
-/// Elements (triangles, arrows or points) per block of the search for what is under the pointer.
-const BLOCK_ELEMENTS: usize = 256;
 
 
 
@@ -32,13 +29,6 @@ pub(crate) fn hash_of(value: impl Hash) -> u64 {
   let mut hasher = std::collections::hash_map::DefaultHasher::new();
   value.hash(&mut hasher);
   hasher.finish()
-}
-
-
-/// A number no other geometry has had, so the GPU never takes an old upload for a new one.
-fn next_version() -> u64 {
-  static NEXT: AtomicU64 = AtomicU64::new(1);
-  NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 
@@ -54,17 +44,18 @@ pub(crate) fn double(position: [f32; 3]) -> Vec3 {
 }
 
 
-/// Blocks of [`BLOCK_ELEMENTS`] consecutive `elements` with the box around each one, whose corners `corners` gives.
+/// Blocks of `SCENE_BLOCK_ELEMENTS` consecutive `elements` with the box around each one, whose corners `corners` gives.
 fn blocks_of<T, const N: usize>(elements: &[T], corners: impl Fn(&T) -> [[f32; 3]; N]) -> Vec<Block> {
-  elements.chunks(BLOCK_ELEMENTS).enumerate().map(|(index, chunk)| {
-    let (mut min, mut max) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+  elements.chunks(SCENE_BLOCK_ELEMENTS).enumerate().map(|(index, chunk)| {
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
     for corner in chunk.iter().flat_map(&corners) {
       for axis in 0..3 {
         min[axis] = min[axis].min(corner[axis]);
         max[axis] = max[axis].max(corner[axis]);
       }
     }
-    let start = index * BLOCK_ELEMENTS;
+    let start = index * SCENE_BLOCK_ELEMENTS;
     Block { min: double(min), max: double(max), start, end: start + chunk.len() }
   }).collect()
 }
@@ -196,13 +187,9 @@ pub(crate) struct Layer {
 
 
 impl Layer {
-  /// Id of what is not in a layer.
-  const DYNAMIC: u64 = 0;
-
-
   /// Everything in a view, as one layer.
   pub(crate) fn whole(geometry: Geometry) -> Self {
-    Layer { id: Self::DYNAMIC, key: 0, version: next_version(), geometry: Arc::new(geometry) }
+    Layer { id: SCENE_DYNAMIC_LAYER, key: 0, version: next_unique_id(), geometry: Arc::new(geometry) }
   }
 }
 
@@ -225,7 +212,7 @@ impl Scene {
   /// Empty scene that can take over the layers in `previous`, and the memory of the last frame's contents when nothing else uses it any more.
   pub(crate) fn new(palette: Palette, mut previous: Vec<Layer>) -> Self {
     let mut geometry = Geometry::default();
-    if let Some(index) = previous.iter().position(|layer| layer.id == Layer::DYNAMIC) {
+    if let Some(index) = previous.iter().position(|layer| layer.id == SCENE_DYNAMIC_LAYER) {
       geometry = Arc::try_unwrap(previous.swap_remove(index).geometry).unwrap_or_default();
       geometry.clear();
     }
@@ -271,7 +258,7 @@ impl Scene {
     }
 
     // Never the id of the contents outside layers.
-    let id = hash_of(name).max(1);
+    let id = hash_of(name).max(SCENE_DYNAMIC_LAYER + 1);
     let key = hash_of((hash_of(key), self.palette));
     if let Some(index) = self.previous.iter().position(|layer| layer.id == id && layer.key == key) {
       self.layers.push(self.previous.swap_remove(index));
@@ -280,7 +267,7 @@ impl Scene {
 
     let mut scene = Scene { geometry: Geometry::default(), layers: Vec::new(), previous: Vec::new(), nested: true, palette: self.palette };
     build(&mut scene);
-    self.layers.push(Layer { id, key, version: next_version(), geometry: Arc::new(scene.geometry) });
+    self.layers.push(Layer { id, key, version: next_unique_id(), geometry: Arc::new(scene.geometry) });
   }
 
 
@@ -349,7 +336,8 @@ impl Scene {
     let half = scale(size, 0.5);
 
     for axis in 0..3 {
-      let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+      let u = (axis + 1) % 3;
+      let v = (axis + 2) % 3;
       for (a, b) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
         let mut start = center;
         start[axis] -= half[axis];
@@ -372,7 +360,8 @@ impl Scene {
   /// Square of side `side` perpendicular to `axis` (0 = X, 1 = Y, 2 = Z), centred on that axis at `offset`.
   pub fn square(&mut self, axis: usize, offset: f64, side: f64, stroke: impl Into<Stroke>) {
     let half = side / 2.0;
-    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let u = (axis + 1) % 3;
+    let v = (axis + 2) % 3;
     let corner = |a: f64, b: f64| {
       let mut point = [0.0; 3];
       point[axis] = offset;
@@ -392,7 +381,7 @@ impl Scene {
     }
     let lines = (half_extent / step).floor() as i32;
     let reach = lines as f64 * step;
-    let stroke = Stroke::new(1.0, color);
+    let stroke = Stroke::new(SCENE_GRID_WIDTH, color);
 
     for i in -lines..=lines {
       let position = i as f64 * step;
@@ -406,7 +395,8 @@ impl Scene {
   pub fn auto_grid(&mut self, height: f64, half_extent: f64, max_lines: f64, color: Color32) {
     let raw = (2.0 * half_extent) / max_lines.max(1.0);
     let magnitude = 10f64.powf(raw.log10().floor());
-    let step = [1.0, 2.0, 5.0, 10.0].into_iter().map(|factor| factor * magnitude).find(|step| *step >= raw).unwrap_or(10.0 * magnitude);
+    let largest = SCENE_GRID_ROUND_STEPS[SCENE_GRID_ROUND_STEPS.len() - 1] * magnitude;
+    let step = SCENE_GRID_ROUND_STEPS.into_iter().map(|factor| factor * magnitude).find(|step| *step >= raw).unwrap_or(largest);
 
     self.grid(height, half_extent, step, color);
   }
@@ -416,12 +406,14 @@ impl Scene {
   pub fn axes(&mut self, length: f64) {
     let names = ["x", "y", "z"];
     for (axis, name) in names.iter().enumerate() {
-      let (mut negative, mut positive, mut label) = ([0.0; 3], [0.0; 3], [0.0; 3]);
+      let mut negative = [0.0; 3];
+      let mut positive = [0.0; 3];
+      let mut label = [0.0; 3];
       negative[axis] = -length;
       positive[axis] = length;
-      label[axis] = length * 1.08;
-      self.line(negative, positive, Stroke::new(1.0, self.palette.scene_axis));
-      self.label(label, *name, self.palette.series(axis), 18.0);
+      label[axis] = length * SCENE_AXIS_LABEL_OFFSET;
+      self.line(negative, positive, Stroke::new(SCENE_AXIS_WIDTH, self.palette.scene_axis));
+      self.label(label, *name, self.palette.series(axis), SCENE_AXIS_LABEL_SIZE);
     }
   }
 
@@ -449,7 +441,7 @@ impl Scene {
 
         // The quad that starts at this corner has its colour: both its triangles end with this corner, and a triangle takes the colour of its last one. The corners are then shared, although each quad has its own colour.
         let quad = [index(i, j), index(i + 1, j), index(i + 1, j + 1), index(i, j + 1)];
-        let mean = quad.iter().map(|corner| heights[*corner]).sum::<f64>() / 4.0;
+        let mean = quad.iter().map(|corner| heights[*corner]).sum::<f64>() / quad.len() as f64;
         self.geometry.vertices.push(Vertex { position, color: colormap.map(mean, z_range.0, z_range.1).to_array() });
         let quad = quad.map(|corner| first + corner as u32);
         self.geometry.triangles.push([quad[1], quad[2], quad[0]]);
@@ -464,7 +456,7 @@ impl Scene {
     self.geometry.arrows.reserve(field.len());
     for &(origin, vector) in field {
       let color = colormap.map(norm(vector), magnitude_range.0, magnitude_range.1);
-      self.arrow(origin, add(origin, scale(vector, length_scale)), color, 1.5);
+      self.arrow(origin, add(origin, scale(vector, length_scale)), color, SCENE_FIELD_ARROW_WIDTH);
     }
   }
 }

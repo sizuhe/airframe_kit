@@ -13,6 +13,11 @@ use egui::{Align, FontId, Response, Sense, TextStyle, Ui, Vec2, Widget};
 use crate::icons;
 use crate::layout::{fills_width, own_width};
 use crate::theme::{Theme, palette};
+use crate::utils::constants::{
+  BUTTON_HEIGHT_LARGE, BUTTON_HEIGHT_MEDIUM, BUTTON_HEIGHT_SMALL, BUTTON_PADDING, BUTTON_TEXT_LARGE, BUTTON_TEXT_MEDIUM, BUTTON_TEXT_SMALL, SWITCH_KNOB_INSET, SWITCH_TRACK,
+  TOGGLE_HEIGHT,
+};
+use crate::utils::style::{icon_button_size, item_colors};
 
 
 
@@ -33,9 +38,9 @@ impl Size {
   /// Button height \[px\].
   fn height(self) -> f32 {
     match self {
-      Size::Small => 22.0,
-      Size::Medium => 28.0,
-      Size::Large => 34.0,
+      Size::Small => BUTTON_HEIGHT_SMALL,
+      Size::Medium => BUTTON_HEIGHT_MEDIUM,
+      Size::Large => BUTTON_HEIGHT_LARGE,
     }
   }
 
@@ -43,9 +48,9 @@ impl Size {
   /// Text size \[px\].
   fn text_size(self) -> f32 {
     match self {
-      Size::Small => 12.0,
-      Size::Medium => 13.5,
-      Size::Large => 15.0,
+      Size::Small => BUTTON_TEXT_SMALL,
+      Size::Medium => BUTTON_TEXT_MEDIUM,
+      Size::Large => BUTTON_TEXT_LARGE,
     }
   }
 }
@@ -150,13 +155,6 @@ impl Button {
 }
 
 
-/// Space between a button's edges and its icon or text \[px\].
-const BUTTON_PADDING: f32 = 10.0;
-
-/// Height of a [`Toggle`] \[px\].
-const TOGGLE_HEIGHT: f32 = 24.0;
-
-
 impl Widget for Button {
   /// egui draws the frame and handles the clicks; the icon and text are painted on top, centred by their shapes (see [`icons::paint_label`]).
   fn ui(self, ui: &mut Ui) -> Response {
@@ -254,19 +252,12 @@ impl Widget for IconButton {
     let size = self.size.unwrap_or(theme.icon_size);
 
     // Square-ish button around the icon, painted by hand so the icon's ink is exactly centred.
-    let width = if self.full_width {
-      ui.available_width()
-    } else {
-      size + 12.0
-    };
-    let (rect, response) = own_width(ui, |ui| ui.allocate_exact_size(Vec2::new(width, size + 8.0), Sense::click()));
-    let (fill, color) = if self.selected {
-      (colors.accent, colors.on_accent)
-    } else if response.hovered() {
-      (ui.visuals().widgets.hovered.weak_bg_fill, colors.text_strong)
-    } else {
-      (egui::Color32::TRANSPARENT, colors.text)
-    };
+    let mut button_size = icon_button_size(size);
+    if self.full_width {
+      button_size.x = ui.available_width();
+    }
+    let (rect, response) = own_width(ui, |ui| ui.allocate_exact_size(button_size, Sense::click()));
+    let (fill, color) = item_colors(ui, &colors, self.selected, response.hovered());
     ui.painter().rect_filled(rect, theme.radius_small, fill);
     icons::paint(ui.painter(), rect.center(), self.icon, size, color);
 
@@ -351,10 +342,6 @@ pub struct Switch<'a> {
 
 
 impl<'a> Switch<'a> {
-  /// Width and height of the track \[px\].
-  const TRACK: Vec2 = Vec2::new(34.0, 18.0);
-
-
   pub fn new(value: &'a mut bool) -> Self {
     Switch {
       value,
@@ -376,7 +363,7 @@ impl Widget for Switch<'_> {
     let colors = palette(ui);
 
     ui.horizontal(|ui| {
-      let (rect, mut response) = ui.allocate_exact_size(Self::TRACK, Sense::click());
+      let (rect, mut response) = ui.allocate_exact_size(SWITCH_TRACK, Sense::click());
       if response.clicked() {
         *self.value = !*self.value;
         response.mark_changed();
@@ -399,7 +386,7 @@ impl Widget for Switch<'_> {
 
       let painter = ui.painter();
       painter.rect_filled(rect, radius, track);
-      painter.circle_filled(egui::pos2(knob_x, rect.center().y), radius - 3.0, knob_color);
+      painter.circle_filled(egui::pos2(knob_x, rect.center().y), radius - SWITCH_KNOB_INSET, knob_color);
 
       if let Some(label) = self.label {
         let label_response = ui.add(egui::Label::new(label).sense(Sense::click()));

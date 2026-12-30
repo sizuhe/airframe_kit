@@ -22,20 +22,9 @@ pub use egui_dock;
 pub use egui_dock::{DockState as DockLayout, NodeIndex, SurfaceIndex};
 
 use crate::theme::{Theme, palette, tint};
+use crate::utils::constants::{BORDER_WIDTH, DOCK_DROP_HIGHLIGHT, DOCK_GAP, DOCK_TAB_BAR_HEIGHT};
 
 
-
-
-
-// ==================== CONSTANTS ====================
-/// Height of the tab bar on top of each panel \[px\].
-const TAB_BAR_HEIGHT: f32 = 32.0;
-
-/// Gap between panels, which is also the handle that resizes them \[px\].
-const GAP: f32 = 10.0;
-
-/// Opacity of the accent over the area a dragged panel will take (0 to 1).
-const DROP_HIGHLIGHT: f32 = 0.35;
 
 
 
@@ -51,13 +40,13 @@ pub fn style(ui: &Ui) -> egui_dock::Style {
   style.dock_area_padding = None;
   style.main_surface_border_stroke = Stroke::NONE;
 
-  style.separator.width = GAP;
+  style.separator.width = DOCK_GAP;
   style.separator.color_idle = colors.background;
   style.separator.color_hovered = colors.border;
   style.separator.color_dragged = colors.accent;
 
   style.tab_bar.bg_fill = colors.surface;
-  style.tab_bar.height = TAB_BAR_HEIGHT;
+  style.tab_bar.height = DOCK_TAB_BAR_HEIGHT;
   style.tab_bar.corner_radius = top;
   style.tab_bar.hline_color = colors.border;
 
@@ -75,7 +64,7 @@ pub fn style(ui: &Ui) -> egui_dock::Style {
   }
   style.tab.hline_below_active_tab_name = false;
   style.tab.tab_body.bg_fill = colors.surface;
-  style.tab.tab_body.stroke = Stroke::new(1.0, colors.border);
+  style.tab.tab_body.stroke = Stroke::new(BORDER_WIDTH, colors.border);
   style.tab.tab_body.corner_radius = CornerRadius { nw: 0, ne: 0, sw: theme.radius, se: theme.radius };
   style.tab.tab_body.inner_margin = Margin::same(theme.card_margin);
 
@@ -83,11 +72,11 @@ pub fn style(ui: &Ui) -> egui_dock::Style {
   style.buttons.close_tab_active_color = colors.text_strong;
   style.buttons.close_tab_bg_fill = colors.control_hover;
 
-  style.overlay.selection_color = tint(colors.accent, DROP_HIGHLIGHT);
+  style.overlay.selection_color = tint(colors.accent, DOCK_DROP_HIGHLIGHT);
   style.overlay.button_color = colors.control;
-  style.overlay.button_border_stroke = Stroke::new(1.0, colors.border);
+  style.overlay.button_border_stroke = Stroke::new(BORDER_WIDTH, colors.border);
   style.overlay.hovered_leaf_highlight.color = tint(colors.accent, theme.accent_tint);
-  style.overlay.hovered_leaf_highlight.stroke = Stroke::new(1.0, colors.accent);
+  style.overlay.hovered_leaf_highlight.stroke = Stroke::new(BORDER_WIDTH, colors.accent);
   style.overlay.hovered_leaf_highlight.corner_radius = CornerRadius::same(theme.radius);
 
   style

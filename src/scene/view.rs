@@ -22,40 +22,13 @@ use crate::scene::gpu::{self, GpuFrame, GpuView};
 use crate::scene::math::{Vec3, cross, dot, norm, normalize, sub};
 use crate::scene::primitives::{Block, Layer, Scene, double, hash_of};
 use crate::theme::{darken, palette};
+use crate::utils::constants::{
+  SCENE_AMBIENT_LIGHT, SCENE_ARROW_HEAD_BASE, SCENE_ARROW_HEAD_FRACTION, SCENE_ARROW_HEAD_HALF_WIDTH, SCENE_ARROW_HEAD_WIDTHS, SCENE_ARROW_MIN_LENGTH, SCENE_GIZMO_LABEL_OFFSET,
+  SCENE_GIZMO_LENGTH, SCENE_GIZMO_OFFSET, SCENE_GIZMO_WIDTH, SCENE_HELP, SCENE_PICK_DISTANCE, SCENE_PICK_RING, SCENE_PICK_RING_WIDTH, SCENE_ROTATE_SPEED, SCENE_ROUNDING_MARGIN,
+  SCENE_ZOOM_SPEED, TEXT_SIZE_SMALL,
+};
 
 
-
-
-
-// ==================== CONSTANTS ====================
-/// Camera rotation per pixel of mouse drag \[rad/px\].
-const ROTATE_SPEED: f64 = 0.008;
-
-/// Zoom change per pixel of scroll.
-const ZOOM_SPEED: f64 = 0.0015;
-
-/// Darkest flat shading of a triangle seen edge-on (1 = facing the camera).
-const AMBIENT_LIGHT: f32 = 0.35;
-
-/// Length of the axis gizmo arms and distance of its centre from the corner \[px\].
-const GIZMO_LENGTH: f32 = 22.0;
-const GIZMO_OFFSET: f32 = 36.0;
-
-/// How far from a point or an arrow the pointer may be for the hover box to show it \[px\]; radius of the ring that marks it.
-const PICK_DISTANCE: f32 = 6.0;
-const PICK_RING: f32 = 4.0;
-
-/// Margin of the search for triangles under the pointer, only for rounding \[px\].
-const ROUNDING_MARGIN: f32 = 0.5;
-
-/// Controls listed by the help button.
-const HELP: [(&str, &str); 5] = [
-  ("Left drag", "turn the view"),
-  ("Right or middle drag", "move the view"),
-  ("Shift + left drag", "move the view"),
-  ("Scroll", "zoom"),
-  ("Double click", "reset the view"),
-];
 
 
 
@@ -87,7 +60,7 @@ fn render_cpu(ui: &Ui, rect: Rect, camera: &OrbitCamera, extent: f64, layers: &[
         let corners = geometry.corners(triangle).map(double);
         let normal = normalize(cross(sub(corners[1], corners[0]), sub(corners[2], corners[0])));
         let facing = dot(normal, light).abs() as f32;
-        darken(color, AMBIENT_LIGHT + ((1.0 - AMBIENT_LIGHT) * facing))
+        darken(color, SCENE_AMBIENT_LIGHT + ((1.0 - SCENE_AMBIENT_LIGHT) * facing))
       };
       shapes.push(((depth_a + depth_b + depth_c) / 3.0, CpuItem::Triangle([a, b, c], fill)));
     }
@@ -110,18 +83,19 @@ fn render_cpu(ui: &Ui, rect: Rect, camera: &OrbitCamera, extent: f64, layers: &[
       };
       let depth = (depth_a + depth_b) / 2.0;
       let length = (b - a).length();
-      if length < 0.5 {
+      if length < SCENE_ARROW_MIN_LENGTH {
         continue;
       }
 
-      // Head in screen space: a third of the arrow, at most a few line widths.
+      // Head in screen space: a fraction of the arrow, at most a few line widths.
       let color = color_of(arrow.color);
       let direction = (b - a) / length;
       let normal = Vec2::new(-direction.y, direction.x);
-      let head = (length * 0.35).min(6.0 + (2.5 * arrow.width));
+      let head = (length * SCENE_ARROW_HEAD_FRACTION).min(SCENE_ARROW_HEAD_BASE + (SCENE_ARROW_HEAD_WIDTHS * arrow.width));
       let base = b - (direction * head);
+      let half_width = normal * head * SCENE_ARROW_HEAD_HALF_WIDTH;
       shapes.push((depth, CpuItem::Shape(Shape::line_segment([a, base], Stroke::new(arrow.width, color)))));
-      shapes.push((depth, CpuItem::Shape(Shape::convex_polygon(vec![b, base + (normal * head * 0.45), base - (normal * head * 0.45)], color, Stroke::NONE))));
+      shapes.push((depth, CpuItem::Shape(Shape::convex_polygon(vec![b, base + half_width, base - half_width], color, Stroke::NONE))));
     }
   }
 
@@ -170,7 +144,7 @@ fn render_labels(ui: &Ui, rect: Rect, camera: &OrbitCamera, extent: f64, layers:
 fn axis_gizmo(ui: &Ui, rect: Rect, camera: &OrbitCamera) {
   let colors = palette(ui);
   let painter = ui.painter_at(rect);
-  let center = Pos2::new(rect.left() + GIZMO_OFFSET, rect.bottom() - GIZMO_OFFSET);
+  let center = Pos2::new(rect.left() + SCENE_GIZMO_OFFSET, rect.bottom() - SCENE_GIZMO_OFFSET);
   let (right, up) = camera.screen_axes();
   let toward = camera.toward_camera();
 
@@ -178,13 +152,12 @@ fn axis_gizmo(ui: &Ui, rect: Rect, camera: &OrbitCamera) {
   arms.sort_by(|a, b| a.0.total_cmp(&b.0));    // Back arms first, so front ones cover them.
 
   for (_, axis) in arms {
-    let end = center + (Vec2::new(right[axis] as f32, -(up[axis] as f32)) * GIZMO_LENGTH);
+    let end = center + (Vec2::new(right[axis] as f32, -(up[axis] as f32)) * SCENE_GIZMO_LENGTH);
     let color = colors.series(axis);
-    painter.line_segment([center, end], Stroke::new(2.0, color));
-    painter.text(end + ((end - center) * 0.25), Align2::CENTER_CENTER, ["x", "y", "z"][axis], FontId::proportional(11.0), color);
+    painter.line_segment([center, end], Stroke::new(SCENE_GIZMO_WIDTH, color));
+    painter.text(end + ((end - center) * SCENE_GIZMO_LABEL_OFFSET), Align2::CENTER_CENTER, ["x", "y", "z"][axis], FontId::proportional(TEXT_SIZE_SMALL), color);
   }
 }
-
 
 
 /// Distance from `point` to the segment from `a` to `b` \[px\].
@@ -201,7 +174,9 @@ fn segment_distance(point: Pos2, a: Pos2, b: Pos2) -> f32 {
 
 /// Weights of `point` relative to the screen triangle `corners` (all of them ≥ 0 inside it); `None` for a triangle seen edge-on.
 fn barycentric(point: Pos2, [a, b, c]: [Pos2; 3]) -> Option<[f32; 3]> {
-  let (ab, ac, ap) = (b - a, c - a, point - a);
+  let ab = b - a;
+  let ac = c - a;
+  let ap = point - a;
   let area = (ab.x * ac.y) - (ac.x * ab.y);
   if area.abs() < f32::EPSILON {
     return None;
@@ -231,10 +206,10 @@ fn pick(layers: &[Layer], camera: &OrbitCamera, rect: Rect, extent: f64, pointer
 
     // The margins of the blocks are for their thickest element.
     let radius = geometry.dots.iter().map(|dot| dot.radius).fold(0.0, f32::max);
-    for block in blocks.dots.iter().filter(|block| sees(block, radius + PICK_DISTANCE)) {
+    for block in blocks.dots.iter().filter(|block| sees(block, radius + SCENE_PICK_DISTANCE)) {
       for dot in &geometry.dots[block.start..block.end] {
         if let Some((at, depth)) = project(dot.position)
-          && at.distance(pointer) <= (dot.radius + PICK_DISTANCE)
+          && at.distance(pointer) <= (dot.radius + SCENE_PICK_DISTANCE)
         {
           consider(depth, "Point", double(dot.position), None, at);
         }
@@ -242,18 +217,19 @@ fn pick(layers: &[Layer], camera: &OrbitCamera, rect: Rect, extent: f64, pointer
     }
 
     let width = geometry.arrows.iter().map(|arrow| arrow.width).fold(0.0, f32::max);
-    for block in blocks.arrows.iter().filter(|block| sees(block, (width / 2.0) + PICK_DISTANCE)) {
+    for block in blocks.arrows.iter().filter(|block| sees(block, (width / 2.0) + SCENE_PICK_DISTANCE)) {
       for arrow in &geometry.arrows[block.start..block.end] {
         if let (Some((a, depth_a)), Some((b, depth_b))) = (project(arrow.start), project(arrow.end))
-          && segment_distance(pointer, a, b) <= ((arrow.width / 2.0) + PICK_DISTANCE)
+          && segment_distance(pointer, a, b) <= ((arrow.width / 2.0) + SCENE_PICK_DISTANCE)
         {
-          let (origin, tip) = (double(arrow.start), double(arrow.end));
+          let origin = double(arrow.start);
+          let tip = double(arrow.end);
           consider((depth_a + depth_b) / 2.0, "Arrow", origin, Some(norm(sub(tip, origin))), a);
         }
       }
     }
 
-    for block in blocks.triangles.iter().filter(|block| sees(block, ROUNDING_MARGIN)) {
+    for block in blocks.triangles.iter().filter(|block| sees(block, SCENE_ROUNDING_MARGIN)) {
       for triangle in &geometry.triangles[block.start..block.end] {
         let corners = geometry.corners(triangle);
         let [Some((a, depth_a)), Some((b, depth_b)), Some((c, depth_c))] = corners.map(project) else {
@@ -500,11 +476,11 @@ impl<'a> Scene3D<'a> {
       let pixels_per_unit = camera.pixels_per_unit(rect, self.extent);
       camera.pan(drag.x as f64, drag.y as f64, pixels_per_unit);
     } else if response.dragged_by(PointerButton::Primary) {
-      camera.rotate(-(drag.x as f64) * ROTATE_SPEED, (drag.y as f64) * ROTATE_SPEED);
+      camera.rotate(-(drag.x as f64) * SCENE_ROTATE_SPEED, (drag.y as f64) * SCENE_ROTATE_SPEED);
     }
     if response.hovered() {
       let scroll = ui.input(|input| input.smooth_scroll_delta.y) as f64;
-      camera.zoom_by((scroll * ZOOM_SPEED).exp());
+      camera.zoom_by((scroll * SCENE_ZOOM_SPEED).exp());
     }
     if response.double_clicked() {
       camera.reset();
@@ -553,11 +529,11 @@ impl<'a> Scene3D<'a> {
         Some(hover_lines) => hover_lines(picked.position),
         None => picked.lines(&self.axis_labels),
       };
-      ui.painter_at(rect).circle_stroke(picked.mark, PICK_RING, Stroke::new(1.5, palette.text_strong));
+      ui.painter_at(rect).circle_stroke(picked.mark, SCENE_PICK_RING, Stroke::new(SCENE_PICK_RING_WIDTH, palette.text_strong));
       hover_box(ui, rect, pointer, Some(picked.title), &lines);
     }
     let buttons = !capturing && ui.rect_contains_pointer(rect);
-    corner_buttons(ui, view_id, rect, buttons, self.help.then_some(HELP.as_slice()), self.export.then_some(&mut export), rect);
+    corner_buttons(ui, view_id, rect, buttons, self.help.then_some(SCENE_HELP.as_slice()), self.export.then_some(&mut export), rect);
     export.store(ui, view_id);
 
     ui.data_mut(|data| data.insert_temp(view_id, memory));

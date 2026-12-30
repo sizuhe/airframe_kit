@@ -12,16 +12,11 @@
 
 use eframe::egui;
 
-
-
-
-
-// ==================== CONSTANTS ====================
-/// Weight of the newest frame in the smoothed values (0 to 1).
-const SMOOTHING: f64 = 0.1;
-
+use crate::utils::constants::{PERF_LOG_INTERVAL, PERF_SMOOTHING, S_TO_MS};
 /// Environment variable that turns on the once-a-second log.
-pub const LOG_VARIABLE: &str = "AIRFRAME_FRAME_LOG";
+pub use crate::utils::constants::PERF_LOG_VARIABLE as LOG_VARIABLE;
+
+
 
 
 
@@ -52,7 +47,7 @@ impl FrameStats {
     if let Some(last) = self.last_time {
       let step = now - last;
       if step > 0.0 {
-        self.fps = ((1.0 - SMOOTHING) * self.fps) + (SMOOTHING / step);
+        self.fps = ((1.0 - PERF_SMOOTHING) * self.fps) + (PERF_SMOOTHING / step);
       }
     }
     self.last_time = Some(now);
@@ -60,8 +55,8 @@ impl FrameStats {
     let Some(cpu) = frame.info().cpu_usage else {
       return;
     };
-    let ms = (cpu as f64) * 1e3;
-    self.cpu_ms = ((1.0 - SMOOTHING) * self.cpu_ms) + (SMOOTHING * ms);
+    let ms = (cpu as f64) * S_TO_MS;
+    self.cpu_ms = ((1.0 - PERF_SMOOTHING) * self.cpu_ms) + (PERF_SMOOTHING * ms);
 
     if std::env::var_os(LOG_VARIABLE).is_none() {
       return;
@@ -69,9 +64,11 @@ impl FrameStats {
     self.log_frames += 1;
     self.log_cpu_ms += ms;
     let elapsed = now - self.log_start;
-    if elapsed >= 1.0 {
+    if elapsed >= PERF_LOG_INTERVAL {
       println!("fps {:.0}  cpu {:.2} ms/frame", self.log_frames as f64 / elapsed, self.log_cpu_ms / self.log_frames as f64);
-      (self.log_frames, self.log_cpu_ms, self.log_start) = (0, 0.0, now);
+      self.log_frames = 0;
+      self.log_cpu_ms = 0.0;
+      self.log_start = now;
     }
   }
 

@@ -3,7 +3,7 @@
 //! ```ignore
 //! StatusBar::new("status").show(ui, |ui| {
 //!   ui.add(IconButton::new(icons::RULER).selected(true));
-//!   airframe::layout::right_aligned(ui, |ui| ui.weak("Saved"));
+//!   airframe_kit::layout::right_aligned(ui, |ui| ui.weak("Saved"));
 //! });
 //! ```
 
@@ -13,6 +13,7 @@ use eframe::egui;
 use egui::{InnerResponse, Ui};
 
 use crate::theme::{Theme, palette};
+use crate::utils::constants::{BAR_MARGIN, BORDER_WIDTH, STATUS_BAR_HEIGHT, TOOLBAR_ITEM_GAP, TOOLBAR_MARGIN, TOOLBAR_SEPARATOR_SPACING, TOP_BAR_HEIGHT};
 
 
 
@@ -31,7 +32,7 @@ impl TopBar {
   pub fn new(id_salt: impl egui::AsIdSalt) -> Self {
     TopBar {
       id: egui::IdSalt::new(id_salt),
-      height: 36.0,
+      height: TOP_BAR_HEIGHT,
     }
   }
 
@@ -46,7 +47,7 @@ impl TopBar {
   pub fn show<R>(self, ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     egui::Panel::top(self.id)
       .exact_size(self.height)
-      .frame(egui::Frame::new().fill(palette(ui).chrome).inner_margin(egui::Margin::symmetric(8, 0)))
+      .frame(egui::Frame::new().fill(palette(ui).chrome).inner_margin(egui::Margin::symmetric(BAR_MARGIN, 0)))
       .show(ui, |ui| ui.horizontal_centered(add_contents).inner)
   }
 }
@@ -62,13 +63,13 @@ pub struct StatusBar {
 
 impl StatusBar {
   /// Space between the bar's left and right ends and its content \[px\].
-  pub const MARGIN: i8 = 8;
+  pub const MARGIN: i8 = BAR_MARGIN;
 
 
   pub fn new(id_salt: impl egui::AsIdSalt) -> Self {
     StatusBar {
       id: egui::IdSalt::new(id_salt),
-      height: 32.0,
+      height: STATUS_BAR_HEIGHT,
     }
   }
 
@@ -102,7 +103,7 @@ impl Toolbar {
 
   /// Thin vertical line between groups of tools.
   pub fn separator(ui: &mut Ui) {
-    ui.add(egui::Separator::default().vertical().spacing(8.0));
+    ui.add(egui::Separator::default().vertical().spacing(TOOLBAR_SEPARATOR_SPACING));
   }
 
 
@@ -112,12 +113,12 @@ impl Toolbar {
 
     egui::Frame::new()
       .fill(colors.surface)
-      .stroke(egui::Stroke::new(1.0, colors.border))
+      .stroke(egui::Stroke::new(BORDER_WIDTH, colors.border))
       .corner_radius(theme.radius_small)
-      .inner_margin(egui::Margin::symmetric(4, 3))
+      .inner_margin(TOOLBAR_MARGIN)
       .show(ui, |ui| {
         ui.horizontal(|ui| {
-          ui.spacing_mut().item_spacing.x = 2.0;
+          ui.spacing_mut().item_spacing.x = TOOLBAR_ITEM_GAP;
           add_contents(ui)
         })
         .inner

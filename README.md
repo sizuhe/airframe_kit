@@ -28,7 +28,8 @@ egui is a fast, simple library for drawing app interfaces from Rust code. It giv
 # Try it
 ## Requirements
 - **Rust 1.95 or newer**, installed with [rustup](https://rustup.rs/).
-- **Linux only**, the packages egui needs to open windows (Debian / Ubuntu):
+- **Linux, Windows or macOS.** Besides what the Rust toolchain itself needs (the MSVC Build Tools on Windows, the Xcode Command Line Tools on macOS), only Linux needs extra packages. macOS has not been tested yet.
+- **On Linux only**, the packages egui needs to open windows (Debian / Ubuntu):
   ```sh
   sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
   ```
@@ -54,7 +55,7 @@ airframe_kit = { git = "https://github.com/sizuhe/airframe_kit", tag = "v0.x.x" 
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 ```
 
-> Replace `v0.x.x` with the latest release tag, e.g. `v0.1.0`.
+> Replace `v0.x.x` with the latest tag on the repository's Releases page. The example below needs `v0.2.0` or later.
 
 A minimal app with Airframe's window and a card:
 
