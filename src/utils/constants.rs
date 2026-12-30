@@ -179,19 +179,16 @@ pub const ICON_PRIVATE_USE: RangeInclusive<char> = '\u{E000}'..='\u{F8FF}';
 
 
 // ==================== BUTTONS ====================
-/// Button heights for `Size::Small`, `Size::Medium` and `Size::Large` \[px\].
+/// Heights of buttons, toggles and segmented controls for `Size::Small`, `Size::Medium` and `Size::Large` \[px\].
 pub const BUTTON_HEIGHT_SMALL: f32 = 22.0;
 pub const BUTTON_HEIGHT_MEDIUM: f32 = 28.0;
 pub const BUTTON_HEIGHT_LARGE: f32 = 34.0;
-/// Button text sizes for `Size::Small`, `Size::Medium` and `Size::Large` \[px\].
+/// Text sizes of buttons, toggles and segmented controls for `Size::Small`, `Size::Medium` and `Size::Large` \[px\].
 pub const BUTTON_TEXT_SMALL: f32 = 12.0;
 pub const BUTTON_TEXT_MEDIUM: f32 = 13.5;
 pub const BUTTON_TEXT_LARGE: f32 = 15.0;
 /// Space between a button's edges and its icon or text \[px\].
 pub const BUTTON_PADDING: f32 = 10.0;
-
-/// Height of a `Toggle` \[px\].
-pub const TOGGLE_HEIGHT: f32 = 24.0;
 
 /// Width and height of a `Switch` track, and space between its edge and the knob \[px\].
 pub const SWITCH_TRACK: Vec2 = Vec2::new(34.0, 18.0);
@@ -262,9 +259,8 @@ pub const TAB_UNDERLINE: f32 = 2.0;
 pub const TAB_PADDING: f32 = 10.0;
 pub const TAB_VERTICAL_PADDING: f32 = 12.0;
 
-/// `Segmented`: space between a segment's edges and its label, segment height, gap between segments and margin inside the pill \[px\].
+/// `Segmented`: space between a segment's edges and its label, gap between segments and margin inside the pill \[px\]. Its height comes from its `Size`.
 pub const SEGMENTED_PADDING: f32 = 12.0;
-pub const SEGMENTED_HEIGHT: f32 = 24.0;
 pub const SEGMENTED_GAP: f32 = 2.0;
 pub const SEGMENTED_MARGIN: i8 = 2;
 

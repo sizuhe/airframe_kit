@@ -8,14 +8,13 @@
 
 
 use eframe::egui;
-use egui::{Align, FontId, Response, Sense, TextStyle, Ui, Vec2, Widget};
+use egui::{Align, FontId, Response, Sense, Ui, Vec2, Widget};
 
 use crate::icons;
 use crate::layout::{fills_width, own_width};
 use crate::theme::{Theme, palette};
 use crate::utils::constants::{
   BUTTON_HEIGHT_LARGE, BUTTON_HEIGHT_MEDIUM, BUTTON_HEIGHT_SMALL, BUTTON_PADDING, BUTTON_TEXT_LARGE, BUTTON_TEXT_MEDIUM, BUTTON_TEXT_SMALL, SWITCH_KNOB_INSET, SWITCH_TRACK,
-  TOGGLE_HEIGHT,
 };
 use crate::utils::style::{icon_button_size, item_colors};
 
@@ -24,7 +23,7 @@ use crate::utils::style::{icon_button_size, item_colors};
 
 
 // ==================== STRUCTS ====================
-/// Height of a button.
+/// Height and text size of a [`Button`], [`Toggle`] or [`Segmented`](crate::Segmented), on one scale so they line up in a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Size {
   Small,
@@ -35,8 +34,8 @@ pub enum Size {
 
 
 impl Size {
-  /// Button height \[px\].
-  fn height(self) -> f32 {
+  /// Outer height \[px\].
+  pub(crate) fn height(self) -> f32 {
     match self {
       Size::Small => BUTTON_HEIGHT_SMALL,
       Size::Medium => BUTTON_HEIGHT_MEDIUM,
@@ -46,7 +45,7 @@ impl Size {
 
 
   /// Text size \[px\].
-  fn text_size(self) -> f32 {
+  pub(crate) fn text_size(self) -> f32 {
     match self {
       Size::Small => BUTTON_TEXT_SMALL,
       Size::Medium => BUTTON_TEXT_MEDIUM,
@@ -275,6 +274,7 @@ pub struct Toggle<'a> {
   value: &'a mut bool,
   text: String,
   icon: Option<&'static str>,
+  size: Size,
   full_width: bool,
 }
 
@@ -285,6 +285,7 @@ impl<'a> Toggle<'a> {
       value,
       text: text.into(),
       icon: None,
+      size: Size::default(),
       full_width: false,
     }
   }
@@ -292,6 +293,13 @@ impl<'a> Toggle<'a> {
 
   pub fn icon(mut self, icon: &'static str) -> Self {
     self.icon = Some(icon);
+    self
+  }
+
+
+  /// Height and text size, on the same scale as [`Button`]; [`Size::Medium`] by default.
+  pub fn size(mut self, size: Size) -> Self {
+    self.size = size;
     self
   }
 
@@ -307,7 +315,7 @@ impl<'a> Toggle<'a> {
 impl Widget for Toggle<'_> {
   fn ui(self, ui: &mut Ui) -> Response {
     let colors = palette(ui);
-    let font = TextStyle::Button.resolve(ui.style());
+    let font = FontId::proportional(self.size.text_size());
     let color = if *self.value {
       colors.on_accent
     } else {
@@ -319,7 +327,7 @@ impl Widget for Toggle<'_> {
     } else {
       content_width + (2.0 * BUTTON_PADDING)
     };
-    let size = Vec2::new(width, TOGGLE_HEIGHT);
+    let size = Vec2::new(width, self.size.height());
     let mut response = ui.add(egui::Button::selectable(*self.value, "").min_size(size));
     icons::paint_label(ui.painter(), response.rect, Align::Center, self.icon.map(|icon| (icon, font.size)), &self.text, &font, color);
 

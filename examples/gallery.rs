@@ -352,6 +352,18 @@ impl Gallery {
           ui.add(Switch::new(&mut self.bold).label(RichText::new("Coloured label").color(palette(ui).series(3))));
         });
       });
+
+      grid.cell(|ui| {
+        Card::new().title("Sizes").note("Button, toggle and segmented control on one scale").show(ui, |ui| {
+          for (size, label) in [(Size::Small, "Small"), (Size::Medium, "Medium"), (Size::Large, "Large")] {
+            ui.horizontal(|ui| {
+              ui.add(Button::secondary(label).size(size));
+              ui.add(Toggle::new(&mut self.live, "Live").size(size));
+              ui.add(Segmented::of(&mut self.segment).size(size));
+            });
+          }
+        });
+      });
     });
   }
 

@@ -14,14 +14,14 @@ use std::borrow::Cow;
 use eframe::egui;
 use egui::{Align, InnerResponse, RectAlign, Response, Sense, Stroke, Ui, Vec2, Widget};
 
-use crate::buttons::IconButton;
+use crate::buttons::{IconButton, Size};
 use crate::choice::{self, Choice};
 use crate::icons::{self, CARET_DOWN, CARET_RIGHT, SIDEBAR, SIDEBAR_SIMPLE};
 use crate::layout::{fills_width, share_width};
 use crate::theme::{Theme, palette};
 use crate::utils::constants::{
   ACCORDION_BODY_MARGIN, ACCORDION_BUTTON_GAP, ACCORDION_BUTTON_ICON, ACCORDION_BUTTON_MARGIN, ACCORDION_HEADER_HEIGHT, ACCORDION_TITLE_MARGIN, BAR_MARGIN, BORDER_WIDTH, LIST_ROW_HEIGHT,
-  LIST_ROW_PADDING, LOGO_RADIUS_EXTRA, LOGO_SIZE, LOGO_TEXT_SIZE, MENU_ITEM_GAP, MENU_ITEM_SHORTCUT_GAP, SEGMENTED_GAP, SEGMENTED_HEIGHT, SEGMENTED_MARGIN, SEGMENTED_PADDING,
+  LIST_ROW_PADDING, LOGO_RADIUS_EXTRA, LOGO_SIZE, LOGO_TEXT_SIZE, MENU_ITEM_GAP, MENU_ITEM_SHORTCUT_GAP, SEGMENTED_GAP, SEGMENTED_MARGIN, SEGMENTED_PADDING,
   SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_ITEM_GAP, SIDEBAR_ITEM_HEIGHT, SIDEBAR_ITEM_ICON_COLUMN, SIDEBAR_ITEM_ICON_ONLY_WIDTH, SIDEBAR_ITEM_ICON_SCALE, SIDEBAR_MARGIN, SIDEBAR_MARGIN_VERTICAL,
   SIDEBAR_TOGGLE_GAP, SIDEBAR_WIDTH, TAB_PADDING, TAB_UNDERLINE, TAB_VERTICAL_PADDING, TEXT_SIZE_LABEL, WINDOW_TOP_INSET,
 };
@@ -138,6 +138,7 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
 pub struct Segmented<'a, T: PartialEq + Clone> {
   value: &'a mut T,
   options: Cow<'a, [(T, &'a str)]>,
+  size: Size,
   full_width: bool,
 }
 
@@ -147,6 +148,7 @@ impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
     Segmented {
       value,
       options: options.into(),
+      size: Size::default(),
       full_width: false,
     }
   }
@@ -160,8 +162,16 @@ impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
     Segmented {
       value,
       options: choice::options(),
+      size: Size::default(),
       full_width: false,
     }
+  }
+
+
+  /// Outer height of the pill and text size, on the same scale as [`Button`](crate::Button); [`Size::Medium`] by default.
+  pub fn size(mut self, size: Size) -> Self {
+    self.size = size;
+    self
   }
 
 
@@ -179,6 +189,8 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
     let theme = Theme::get(ui.ctx());
     let mut changed = false;
     let fill = fills_width(ui, self.full_width);
+    // The pill's margin and border are inside the outer height, so it lines up with a button of the same size.
+    let segment_height = self.size.height() - (2.0 * (f32::from(SEGMENTED_MARGIN) + BORDER_WIDTH));
 
     let mut response = egui::Frame::new()
       .fill(colors.surface)
@@ -188,7 +200,7 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
       .show(ui, |ui| {
         ui.horizontal(|ui| {
           ui.spacing_mut().item_spacing.x = SEGMENTED_GAP;
-          let font = egui::TextStyle::Button.resolve(ui.style());
+          let font = egui::FontId::proportional(self.size.text_size());
           let mut widths: Vec<f32> = self.options.iter().map(|(_, label)| {
             let (icon, text) = icons::split_icon(label);
             let (_, width) = icons::label_layout(ui.painter(), icon.map(|icon| (icon, font.size)), text, &font, colors.text_strong);
@@ -208,7 +220,7 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
             // A leading icon is centred by its shape and the text by its capitals (see icons::paint_label).
             let (icon, text) = icons::split_icon(label);
             let icon = icon.map(|icon| (icon, font.size));
-            let mut button = egui::Button::new("").min_size(Vec2::new(width, SEGMENTED_HEIGHT)).frame_when_inactive(selected);
+            let mut button = egui::Button::new("").min_size(Vec2::new(width, segment_height)).frame_when_inactive(selected);
             if selected {
               button = button.fill(colors.accent);
             }

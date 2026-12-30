@@ -92,7 +92,7 @@ fn main() -> eframe::Result {
 | `app_window` | `AppWindow`: size, icon and theme of the app's window, and running the app |
 | `theme` | `Theme`, `ThemeColors`, `Palette`, `Tone`, `ThemeSwitch` |
 | `color` | Oklab mixing, lightness and WCAG contrast helpers |
-| `buttons` | `Button`, `IconButton`, `Toggle`, `Switch` |
+| `buttons` | `Button`, `IconButton`, `Toggle`, `Switch`; `Size` (Small 22, Medium 28, Large 34 px), shared by `Button`, `Toggle` and `Segmented` so they line up in a row |
 | `inputs` | `TextInput`, `NumberInput`, `Slider`, `Checkbox`, `Select`, `Combobox` |
 | `choice` | `Choice`: an enum to pick from, for `Tabs::of`, `Segmented::of`, `Select::of` and `Sidebar::pages` |
 | `feedback` | `Alert`, `Marker`, `Progress`, `Spinner`, `RichTooltip` |
