@@ -8,6 +8,7 @@
 
 
 use eframe::egui;
+use egui::response::Flags;
 use egui::{Align, FontId, Response, Sense, Ui, Vec2, Widget};
 
 use crate::icons;
@@ -245,7 +246,7 @@ impl IconButton {
   }
 
 
-  /// Greyed out and not clickable when `false`, like [`Button::enabled`]. The tooltip still shows, because the icon alone may not say what the button does.
+  /// Greyed out and not clickable when `false`, like [`Button::enabled`]. The tooltip still shows, because the icon alone may not say what the button does. A click on it is not passed to what is under it, such as an [`Accordion`](crate::Accordion) header.
   pub fn enabled(mut self, enabled: bool) -> Self {
     self.enabled = enabled;
     self
@@ -264,13 +265,17 @@ impl Widget for IconButton {
     if self.full_width {
       button_size.x = ui.available_width();
     }
-    // Disabled: it only senses the pointer, for the tooltip, so it never reports a click and gets no hover fill.
+    // Disabled: it still takes the click, so the click never reaches what is under it (egui skips disabled widgets
+    // when it looks for the one clicked). It is not focusable, its response reports no click, and it gets no hover fill.
     let sense = if self.enabled {
       Sense::click()
     } else {
-      Sense::hover()
+      Sense::CLICK
     };
-    let (rect, response) = own_width(ui, |ui| ui.allocate_exact_size(button_size, sense));
+    let (rect, mut response) = own_width(ui, |ui| ui.allocate_exact_size(button_size, sense));
+    if !self.enabled {
+      response.flags -= Flags::CLICKED | Flags::FAKE_PRIMARY_CLICKED | Flags::LONG_TOUCHED;
+    }
     let (mut fill, mut color) = item_colors(ui, &colors, self.selected, self.enabled && response.hovered());
     if !self.enabled {
       // The fill too, so a selected and disabled button is also greyed out.

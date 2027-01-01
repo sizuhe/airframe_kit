@@ -510,9 +510,19 @@ impl Gallery {
           });
           ui.add_space(4.0);
           let mut reset = false;
-          Accordion::new("Power supply").icon(icons::LIGHTNING).title_button(IconButton::new(icons::ARROW_COUNTER_CLOCKWISE).tooltip("Reset the voltage"), &mut reset).show(ui, |ui| {
-            ui.add(NumberInput::new(&mut self.voltage).unit("V").range(0.0..=60.0).decimals(1));
-          });
+          // Disabled, so never clicked: shown to check that a click on it does not fold the section.
+          let mut filter = false;
+          let funnel = IconButton::new(icons::FUNNEL)
+            .enabled(false)
+            .tooltip("Filter (disabled: a click does not fold the section)");
+          let reset_button = IconButton::new(icons::ARROW_COUNTER_CLOCKWISE).tooltip("Reset the voltage");
+          Accordion::new("Power supply")
+            .icon(icons::LIGHTNING)
+            .title_button(funnel, &mut filter)
+            .title_button(reset_button, &mut reset)
+            .show(ui, |ui| {
+              ui.add(NumberInput::new(&mut self.voltage).unit("V").range(0.0..=60.0).decimals(1));
+            });
           if reset {
             self.voltage = VOLTAGE_DEFAULT;
           }
@@ -984,13 +994,11 @@ impl Gallery {
         DropdownMenu::icon(icons::GEAR_SIX).tooltip("Settings").align(RectAlign::TOP_END).keep_open().show(ui, |ui| {
           ui.strong("Settings");
           ui.separator();
-          // Icons only, with the names as tooltips (`Segmented::of` shows the texts only, so the labels are built here).
-          let labels: Vec<(ThemeChoice, String)> = ThemeChoice::ALL.iter().map(|&choice| (choice, format!("{} {}", choice.icon().unwrap_or_default(), choice.label()))).collect();
-          let options: Vec<(ThemeChoice, &str)> = labels.iter().map(|(choice, label)| (*choice, label.as_str())).collect();
           // No smallest label width: the labels sit right next to their controls.
           let colours = Form::new("settings").label_width(0.0).rows(ui, |form| {
             form.row("Mode", ThemeSwitch::new().icons_only(true));
-            form.row("Colours", Segmented::new(&mut self.theme, &options).icons_only(true))
+            // Icons only, with the names as tooltips.
+            form.row("Colours", Segmented::of_icons(&mut self.theme))
           });
           if colours.changed() {
             self.theme.theme().install(ui.ctx());

@@ -18,7 +18,7 @@ Only as a software development kit: developers add it to their own Rust desktop 
 
 
 ## Parts and connections
-- **Library** (`airframe_kit`): the public modules app_window, theme, color, buttons, inputs, choice, feedback, navigation, layout, dock, data, bars, window, charts, samples, files, scene, perf.
+- **Library** (`airframe_kit`): the public modules app_window, theme, color, buttons, inputs, choice, feedback, navigation, layout, dock, dock_group, data, bars, window, charts, samples, files, scene, perf.
 - **Gallery** example: one page per component group, used for the manual checks.
 - **Bench** example: times charts and 3D views of several sizes.
 - Built on eframe / egui, egui_plot (2D charts), egui_dock (dockable panels), egui-phosphor (icons) and rfd (the operating system's file dialogs).
@@ -54,4 +54,4 @@ Version ID | Test ID or requirement | Setup and conditions | Instrument and test
 
 ## Terms
 - **Gallery**: the `gallery` example, with one page per component group.
-- **Preset**: a ready-made theme, `Warm` (default) or `Classic`, each with a light and a dark mode.
+- **Preset**: a ready-made theme, `Classic` (default) or `Warm`, each with a light and a dark mode.

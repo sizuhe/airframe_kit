@@ -413,6 +413,8 @@ pub const DOCK_MENU_NO_TARGET: &str = "No other dock";
 pub const DOCK_MENU_RESET: &str = "Reset to";
 pub const DOCK_POP_OUT_TOOLTIP: &str = "Pop out to its own window";
 pub const DOCK_WINDOW_PREFIX: &str = "Window:";
+/// Shown instead of a dock whose key was not added to the group; `{key}` is replaced by the key.
+pub const DOCK_MISSING_NOTE: &str = "No dock \"{key}\" in this group: add it with `.dock(...)`";
 pub const DOCK_EMPTY_NOTE: &str = "Empty: right-click the tab of a panel to move it here";
 
 

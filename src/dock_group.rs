@@ -34,7 +34,7 @@ use crate::icons::{ARROW_COUNTER_CLOCKWISE, ARROW_SQUARE_OUT};
 use crate::navigation::MenuItem;
 use crate::theme::{Theme, palette};
 use crate::utils::constants::{
-  BORDER_WIDTH, DOCK_EMPTY_NOTE, DOCK_MENU_MOVE_TO, DOCK_MENU_NO_TARGET, DOCK_MENU_RESET, DOCK_POP_OUT_INSET, DOCK_POP_OUT_TOOLTIP, DOCK_WINDOW_MIN_SIZE, DOCK_WINDOW_PREFIX,
+  BORDER_WIDTH, DOCK_EMPTY_NOTE, DOCK_MENU_MOVE_TO, DOCK_MENU_NO_TARGET, DOCK_MENU_RESET, DOCK_MISSING_NOTE, DOCK_POP_OUT_INSET, DOCK_POP_OUT_TOOLTIP, DOCK_WINDOW_MIN_SIZE, DOCK_WINDOW_PREFIX,
 };
 
 
@@ -624,7 +624,7 @@ impl<Panel: Clone + Eq + Hash + Send + Sync + 'static> DockGroup<Panel> {
     let key = key.dock_key();
     let Some(index) = state.docks.iter().position(|(dock, _)| *dock == key) else {
       let colors = palette(ui);
-      ui.label(RichText::new(format!("No dock \"{key}\" in this group: add it with `.dock(...)`")).color(colors.text_weak));
+      ui.label(RichText::new(DOCK_MISSING_NOTE.replace("{key}", &key)).color(colors.text_weak));
       return;
     };
 

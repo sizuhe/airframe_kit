@@ -92,9 +92,9 @@ fn main() -> eframe::Result {
 | `app_window` | `AppWindow`: size, icon and theme of the app's window, and running the app |
 | `theme` | `Theme`, `ThemeColors`, `Palette`, `Tone`, `ThemeSwitch` |
 | `color` | Oklab mixing, lightness and WCAG contrast helpers |
-| `buttons` | `Button`, `IconButton`, `Toggle`, `Switch` (`Button` and `IconButton` take `.enabled(false)`); `Size` (Small 22, Medium 28, Large 34 px), shared by `Button`, `Toggle` and `Segmented` so they line up in a row |
+| `buttons` | `Button`, `IconButton`, `Toggle`, `Switch` (`Button` and `IconButton` take `.enabled(false)`; a disabled `IconButton` does not pass its click to what is under it, such as an accordion header); `Size` (Small 22, Medium 28, Large 34 px), shared by `Button`, `Toggle` and `Segmented` so they line up in a row |
 | `inputs` | `TextInput`, `NumberInput`, `Slider`, `Checkbox`, `Select`, `Combobox` |
-| `choice` | `Choice`: an enum to pick from, for `Tabs::of`, `Segmented::of`, `Select::of` and `Sidebar::pages` |
+| `choice` | `Choice`: an enum to pick from, for `Tabs::of`, `Segmented::of` (or `Segmented::of_icons`, with the `Choice::icon`s only), `Select::of` and `Sidebar::pages` |
 | `feedback` | `Alert`, `Marker`, `Progress`, `Spinner`, `RichTooltip` |
 | `navigation` | `Tabs`, `Segmented` (`.icons_only(true)`: icons with their names as tooltips), `Accordion` (with `title_button`s on the right of its header), `DropdownMenu`, `MenuItem`, `Sidebar` (with a `Logo`, and `Sidebar::toggle` for the status bar), `SidebarItem` |
 | `layout` | `Card`, `SplitView`, `GridLayout` (aligned rows, or a free masonry grid with `.masonry(true)`), `Form`, `fill_width`, headings |

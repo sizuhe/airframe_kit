@@ -141,6 +141,8 @@ pub struct Segmented<'a, T: PartialEq + Clone> {
   size: Size,
   full_width: bool,
   icons_only: bool,
+  // Icon of each option, in the order of `options`, when it is not in its label (see `Segmented::of_icons`).
+  icons: Vec<Option<&'static str>>,
 }
 
 
@@ -152,6 +154,7 @@ impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
       size: Size::default(),
       full_width: false,
       icons_only: false,
+      icons: Vec::new(),
     }
   }
 
@@ -167,6 +170,23 @@ impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
       size: Size::default(),
       full_width: false,
       icons_only: false,
+      icons: Vec::new(),
+    }
+  }
+
+
+  /// Every value of a [`Choice`], shown as their [`Choice::icon`]s with [`Segmented::icons_only`] on: the labels become the tooltips. A value without an icon shows its label.
+  pub fn of_icons(value: &'a mut T) -> Self
+  where
+    T: Choice,
+  {
+    Segmented {
+      value,
+      options: choice::options(),
+      size: Size::default(),
+      full_width: false,
+      icons_only: true,
+      icons: T::ALL.iter().map(|option| option.icon()).collect(),
     }
   }
 
@@ -193,8 +213,12 @@ impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
 
 
   /// What a segment shows for `label`: its icon, its text, and the tooltip that replaces the text with [`Segmented::icons_only`].
-  fn split_label(label: &str, icons_only: bool) -> (Option<&str>, &str, Option<&str>) {
-    let (icon, text) = icons::split_icon(label);
+  /// `own_icon` is an icon kept apart from the label (see [`Segmented::of_icons`]); without one, the icon is read from the start of the label.
+  fn split_label<'l>(label: &'l str, own_icon: Option<&'l str>, icons_only: bool) -> (Option<&'l str>, &'l str, Option<&'l str>) {
+    let (icon, text) = match own_icon {
+      Some(icon) => (Some(icon), label),
+      None => icons::split_icon(label),
+    };
     if icons_only && icon.is_some() {
       return (icon, "", (!text.is_empty()).then_some(text));
     }
@@ -221,16 +245,17 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
         ui.horizontal(|ui| {
           ui.spacing_mut().item_spacing.x = SEGMENTED_GAP;
           let font = egui::FontId::proportional(self.size.text_size());
-          let mut widths: Vec<f32> = self.options.iter().map(|(_, label)| {
-            let (icon, text, _) = Self::split_label(label, self.icons_only);
+          let mut widths = Vec::with_capacity(self.options.len());
+          for (index, (_, label)) in self.options.iter().enumerate() {
+            let (icon, text, _) = Self::split_label(label, self.icons.get(index).copied().flatten(), self.icons_only);
             let (_, width) = icons::label_layout(ui.painter(), icon.map(|icon| (icon, font.size)), text, &font, colors.text_strong);
-            width + (2.0 * SEGMENTED_PADDING)
-          }).collect();
+            widths.push(width + (2.0 * SEGMENTED_PADDING));
+          }
           if fill {
             let gaps = SEGMENTED_GAP * self.options.len().saturating_sub(1) as f32;
             widths = share_width(&widths, ui.available_width() - gaps);
           }
-          for ((option, label), width) in self.options.iter().zip(widths) {
+          for (index, ((option, label), width)) in self.options.iter().zip(widths).enumerate() {
             let selected = option == self.value;
             let color = if selected {
               colors.on_accent
@@ -238,7 +263,7 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
               colors.text_strong
             };
             // A leading icon is centred by its shape and the text by its capitals (see icons::paint_label).
-            let (icon, text, tooltip) = Self::split_label(label, self.icons_only);
+            let (icon, text, tooltip) = Self::split_label(label, self.icons.get(index).copied().flatten(), self.icons_only);
             let icon = icon.map(|icon| (icon, font.size));
             let mut button = egui::Button::new("").min_size(Vec2::new(width, segment_height)).frame_when_inactive(selected);
             if selected {
