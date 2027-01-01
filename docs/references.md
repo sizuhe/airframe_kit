@@ -12,4 +12,13 @@ ISO 32000-1:2008, *Document management — Portable document format — Part 1: 
 - Status: unverified
 
 
+### XDGPORTAL
+XDG Desktop Portal, *Settings* interface (`org.freedesktop.portal.Settings`). Flatpak project. https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html
+
+- Used for: the light / dark mode preferred by the Linux desktop, which "System" follows (winit does not report it on Linux).
+- Values: key `color-scheme` in the namespace `org.freedesktop.appearance`, type `u`: 0 no preference, 1 prefer dark, 2 prefer light; unknown values count as 0. `ReadOne()` was added in version 2 of the interface; `Read()` is deprecated.
+- Place: "Settings" section (the `color-scheme` key) and "Methods" section (`Read`, `ReadOne`).
+- Status: checked on 2027-01-01 (online page, no version number)
+
+
 ## Not used

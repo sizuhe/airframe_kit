@@ -27,6 +27,10 @@ use crate::utils::constants::{
   THEME_TEXT_MIX, THEME_TEXT_WEAK_MIX, THEME_TITLE_SIZE, THEME_WARM_DARK, THEME_WARM_LIGHT, THEME_WINDOW_CLOSE, THEME_WINDOW_INACTIVE, THEME_WINDOW_MAXIMIZE,
   THEME_WINDOW_MINIMIZE,
 };
+#[cfg(target_os = "linux")]
+use crate::utils::constants::{
+  THEME_PORTAL_DARK, THEME_PORTAL_DESTINATION, THEME_PORTAL_KEY, THEME_PORTAL_LIGHT, THEME_PORTAL_METHODS, THEME_PORTAL_NAMESPACE, THEME_PORTAL_PATH, THEME_PORTAL_TIMEOUT_MS,
+};
 // Public name of the hover darkening of the window buttons, kept for apps that use it.
 pub use crate::utils::constants::THEME_HOVER_DARKEN as HOVER_DARKEN;
 
@@ -58,6 +62,74 @@ pub fn tint(color: Color32, alpha: f32) -> Color32 {
 /// Colours of the current light / dark mode of `ui`.
 pub fn palette(ui: &egui::Ui) -> Palette {
   Theme::get(ui.ctx()).palette(ui.visuals().dark_mode)
+}
+
+
+/// Makes "System" follow the light / dark mode of the operating system where egui cannot see it.
+///
+/// Windows and macOS: winit reports the system theme and its changes to egui, so nothing is needed.
+///
+/// Linux: winit 0.30 never reports it (neither X11 nor Wayland), so egui uses its fallback theme. The desktop portal is asked on a background thread, so a slow portal does not delay the app, and its answer becomes the fallback theme. Without an answer the fallback stays as it is (light). A change in the system is seen the next time this runs, not live.
+#[cfg(target_os = "linux")]
+fn update_system_theme(ctx: &Context) {
+  let ctx = ctx.clone();
+  std::thread::spawn(move || {
+    if let Some(theme) = read_portal_color_scheme() {
+      ctx.options_mut(|options| options.fallback_theme = theme);
+      ctx.request_repaint();
+    }
+  });
+}
+
+
+/// Does nothing: winit already reports the system theme on this platform (see the Linux version).
+#[cfg(not(target_os = "linux"))]
+fn update_system_theme(_ctx: &Context) {}
+
+
+/// Colour scheme the Linux desktop prefers, read from the desktop portal with `dbus-send` (from the `dbus` package, present on nearly every desktop). `None` when the desktop has no preference, or when the portal or `dbus-send` is missing.
+#[cfg(target_os = "linux")]
+fn read_portal_color_scheme() -> Option<egui::Theme> {
+  for method in THEME_PORTAL_METHODS {
+    let arguments = [
+      "--session".to_owned(),
+      "--print-reply=literal".to_owned(),
+      format!("--reply-timeout={THEME_PORTAL_TIMEOUT_MS}"),
+      format!("--dest={THEME_PORTAL_DESTINATION}"),
+      THEME_PORTAL_PATH.to_owned(),
+      method.to_owned(),
+      format!("string:{THEME_PORTAL_NAMESPACE}"),
+      format!("string:{THEME_PORTAL_KEY}"),
+    ];
+
+    // `dbus-send` is not installed: nothing else to try.
+    let Ok(output) = std::process::Command::new("dbus-send").args(arguments).output() else {
+      return None;
+    };
+
+    // No portal, or a portal older than this method: try the next one.
+    if !output.status.success() {
+      continue;
+    }
+
+    return parse_color_scheme(&String::from_utf8_lossy(&output.stdout));
+  }
+
+  None
+}
+
+
+/// Theme from the reply of `dbus-send --print-reply=literal`, which ends with the value: `variant uint32 1` (`ReadOne`) or `variant variant uint32 1` (`Read`).
+/// See `XDGPORTAL` in `docs/references.md`.
+#[cfg(target_os = "linux")]
+fn parse_color_scheme(reply: &str) -> Option<egui::Theme> {
+  let value: u32 = reply.split_whitespace().last()?.parse().ok()?;
+
+  match value {
+    THEME_PORTAL_DARK => Some(egui::Theme::Dark),
+    THEME_PORTAL_LIGHT => Some(egui::Theme::Light),
+    _ => None,
+  }
 }
 
 
@@ -321,7 +393,7 @@ impl Theme {
   }
 
 
-  /// Makes this the theme of `ctx`: stores it, sets the fonts (custom ones first, then egui's and the icon font) and applies the palettes to egui's own widgets, so plain egui widgets match Airframe ones. Call it once at start-up; calling it again (e.g. from a theme picker) replaces the theme. It does not change the light / dark / system choice, which starts at system.
+  /// Makes this the theme of `ctx`: stores it, sets the fonts (custom ones first, then egui's and the icon font) and applies the palettes to egui's own widgets, so plain egui widgets match Airframe ones. Call it once at start-up; calling it again (e.g. from a theme picker) replaces the theme. It does not change the light / dark / system choice, which starts at system. On Linux, where winit does not report the system theme, it asks the desktop portal for it in the background; without an answer, "System" is light.
   pub fn install(self, ctx: &Context) {
     let mut fonts = egui::FontDefinitions::default();
     for (custom, family) in [(self.font, egui::FontFamily::Proportional), (self.monospace_font, egui::FontFamily::Monospace)] {
@@ -337,6 +409,7 @@ impl Theme {
 
     // "System" follows the operating system when it reports a theme; when it does not (e.g. under WSL), use light instead of egui's dark default.
     ctx.options_mut(|options| options.fallback_theme = egui::Theme::Light);
+    update_system_theme(ctx);
 
     for (mode, palette) in [(egui::Theme::Light, self.light), (egui::Theme::Dark, self.dark)] {
       ctx.style_mut_of(mode, |style| self.apply(style, &palette));
@@ -491,7 +564,37 @@ impl egui::Widget for ThemeSwitch {
     let response = ui.add(crate::Segmented::new(&mut preference, &labels).icons_only(self.icons_only));
     if response.changed() {
       ui.ctx().set_theme(preference);
+
+      // Read the system theme again, so a change made in the system since start-up is seen.
+      if preference == egui::ThemePreference::System {
+        update_system_theme(ui.ctx());
+      }
     }
     response
+  }
+}
+
+
+
+// ==================== TESTS ====================
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+  use super::*;
+
+
+  #[test]
+  fn parse_color_scheme_reads_both_reply_forms() {
+    // `ReadOne` wraps the value in one variant, the deprecated `Read` in two.
+    assert_eq!(parse_color_scheme("   variant       uint32 1\n"), Some(egui::Theme::Dark));
+    assert_eq!(parse_color_scheme("   variant       variant       uint32 2\n"), Some(egui::Theme::Light));
+  }
+
+
+  #[test]
+  fn parse_color_scheme_without_preference_is_none() {
+    assert_eq!(parse_color_scheme("   variant       uint32 0\n"), None);
+    assert_eq!(parse_color_scheme("   variant       uint32 7\n"), None);
+    assert_eq!(parse_color_scheme(""), None);
+    assert_eq!(parse_color_scheme("garbage"), None);
   }
 }

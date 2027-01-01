@@ -7,7 +7,7 @@ For people building apps with Airframe and for working on Airframe itself. What 
 ## Requirements
 - Rust 1.95 or newer ([rustup](https://rustup.rs/)); the crate uses edition 2024.
 - Airframe is meant for Linux, Windows and macOS. Besides what the Rust toolchain itself needs (the MSVC Build Tools on Windows, the Xcode Command Line Tools on macOS), only Linux needs extra packages. macOS has not been tested yet.
-- Linux: `sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev` (what eframe needs), and a desktop portal (`xdg-desktop-portal-gtk` or `-kde`) or `zenity` for the file dialogs. In WSL: `sudo apt-get install zenity`.
+- Linux: `sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev` (what eframe needs), a desktop portal (`xdg-desktop-portal-gtk` or `-kde`) or `zenity` for the file dialogs, and `dbus-send` (package `dbus`) so "System" follows the light / dark mode of the desktop. In WSL: `sudo apt-get install zenity`.
 
 
 ## Gallery
@@ -37,7 +37,7 @@ airframe_kit = { git = "https://github.com/sizuhe/airframe_kit", tag = "v0.x.x" 
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 ```
 
-> Replace `v0.x.x` with the latest tag on the repository's Releases page. The examples here need `v0.3.0` or later.
+> Replace `v0.x.x` with the latest tag on the repository's Releases page. The examples here need `v0.3.1` or later.
 
 Pin a `tag` (or `rev`) so builds do not change when the repository moves on. Update with a new tag and `cargo update -p airframe_kit`.
 
@@ -123,7 +123,7 @@ let light = ThemeColors { background: hex(0xF5EDE3), secondary: hex(0xDED6C9), a
 Theme::from_colors(light, dark).install(&ctx);
 ```
 
-Presets: `Theme::classic()` (the default) and `Theme::warm()`. Since 0.3.0, `ThemeSwitch` is a builder: write `ThemeSwitch::new()` where code wrote `ThemeSwitch`. Before 0.3.0, `Theme::default()` was Warm; it is now Classic, so an app that installed no theme and wants Warm as before installs `Theme::warm()`. Light / dark starts at the system setting; `ThemeSwitch` changes it (`.icons_only(true)` shows only the desktop, sun and moon icons, with their names as tooltips). Text on accent fills is a shade of the accent: towards the background's side when that side can reach the 4.5:1 text contrast (white on Classic light's blue), towards the other side otherwise (dark text on Warm dark's tan), aiming for 5:1. Corners are rounded 6 px (3 px for small controls and markers). The window buttons always use the WhiteSur GTK theme's colours (grey while the window is not focused). `airframe_kit::color::contrast_ratio` checks any pair of colours.
+Presets: `Theme::classic()` (the default) and `Theme::warm()`. Since 0.3.1, `ThemeSwitch` is a builder: write `ThemeSwitch::new()` where code wrote `ThemeSwitch`. Before 0.3.1, `Theme::default()` was Warm; it is now Classic, so an app that installed no theme and wants Warm as before installs `Theme::warm()`. Light / dark starts at the system setting (on Linux read from the desktop portal with `dbus-send`, at start-up and when "System" is picked; light if there is no answer); `ThemeSwitch` changes it (`.icons_only(true)` shows only the desktop, sun and moon icons, with their names as tooltips). Text on accent fills is a shade of the accent: towards the background's side when that side can reach the 4.5:1 text contrast (white on Classic light's blue), towards the other side otherwise (dark text on Warm dark's tan), aiming for 5:1. Corners are rounded 6 px (3 px for small controls and markers). The window buttons always use the WhiteSur GTK theme's colours (grey while the window is not focused). `airframe_kit::color::contrast_ratio` checks any pair of colours.
 
 ### Fonts
 Any TTF / OTF file works; egui's font stays as a fallback for missing characters, and the icon font is always added.
@@ -224,7 +224,7 @@ The arrow at the right end of each tab bar pops the shown panel out to its own n
 
 Airframe keeps the docks and windows while the app runs, not between runs, so the app keeps no state for them and the drawing closures can use `self`. A panel keeps its own state (a chart's zoom, a text field) wherever it moves, also to another dock or window. Docks are clipped to what their parent shows, so a dock inside a scroll area never paints over a bar, and the hidden part takes no clicks. Dragging a tab from one dock or window to another is not possible (egui cannot drag between docks or native windows): "Move to" does it. While a window is open, every frame draws both windows.
 
-From `Dock` (before 0.3.0), which is removed: the layout the app kept becomes the start layout of a dock, `Dock::new(id, &mut layout).docking(on).show(ui, title, contents)` becomes `DockGroup::new(id).docking(on).dock("page", layout).show(ui, "page", title, contents)` plus `show_windows` once per frame, building the layout again becomes `.reset(ctx)`, and `Panel` now needs `Clone`, `Eq`, `Hash`, `Send` and `Sync`. Panels can no longer be closed from their tab.
+From `Dock` (before 0.3.1), which is removed: the layout the app kept becomes the start layout of a dock, `Dock::new(id, &mut layout).docking(on).show(ui, title, contents)` becomes `DockGroup::new(id).docking(on).dock("page", layout).show(ui, "page", title, contents)` plus `show_windows` once per frame, building the layout again becomes `.reset(ctx)`, and `Panel` now needs `Clone`, `Eq`, `Hash`, `Send` and `Sync`. Panels can no longer be closed from their tab.
 
 
 ## Charts

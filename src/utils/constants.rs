@@ -129,6 +129,29 @@ pub const THEME_GROUP_SIZE: f32 = 11.5;
 /// Opacity of accent tints (hovered tabs, the highlighted title, cards with an accent tone) (0 to 1).
 pub const THEME_ACCENT_TINT: f32 = 0.10;
 
+/// Longest wait for the desktop portal to answer which colour scheme the system prefers \[ms\]. Without an answer, "System" stays light.
+#[cfg(target_os = "linux")]
+pub const THEME_PORTAL_TIMEOUT_MS: u32 = 500;
+/// D-Bus service and object of the desktop portal.
+/// See `XDGPORTAL` in `docs/references.md`.
+#[cfg(target_os = "linux")]
+pub const THEME_PORTAL_DESTINATION: &str = "org.freedesktop.portal.Desktop";
+#[cfg(target_os = "linux")]
+pub const THEME_PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+/// Methods that read one setting: `ReadOne` (portal version 2 and newer) first, then the deprecated `Read` for older portals.
+#[cfg(target_os = "linux")]
+pub const THEME_PORTAL_METHODS: [&str; 2] = ["org.freedesktop.portal.Settings.ReadOne", "org.freedesktop.portal.Settings.Read"];
+/// Namespace and key of the preferred colour scheme.
+#[cfg(target_os = "linux")]
+pub const THEME_PORTAL_NAMESPACE: &str = "org.freedesktop.appearance";
+#[cfg(target_os = "linux")]
+pub const THEME_PORTAL_KEY: &str = "color-scheme";
+/// Values of `color-scheme`: 1 prefers dark, 2 prefers light; 0 and unknown values mean no preference.
+#[cfg(target_os = "linux")]
+pub const THEME_PORTAL_DARK: u32 = 1;
+#[cfg(target_os = "linux")]
+pub const THEME_PORTAL_LIGHT: u32 = 2;
+
 /// Window buttons as in the WhiteSur GTK theme, for dark and light mode: close, minimise, maximise, and all three while the window is not focused.
 /// See <https://github.com/vinceliuice/WhiteSur-gtk-theme> (`src/sass/_colors.scss`, `$wm_button_*_bg`).
 pub const THEME_WINDOW_CLOSE: [Color32; 2] = [hex(0xE9524A), hex(0xFE6254)];

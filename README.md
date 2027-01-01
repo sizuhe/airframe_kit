@@ -33,7 +33,7 @@ egui is a fast, simple library for drawing app interfaces from Rust code. It giv
   ```sh
   sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
   ```
-  The Open and Save dialogs use the desktop's own dialog (GNOME and KDE include it) or, if there is none (WSL, minimal window managers), `zenity`: `sudo apt-get install zenity`.
+  The Open and Save dialogs use the desktop's own dialog (GNOME and KDE include it) or, if there is none (WSL, minimal window managers), `zenity`: `sudo apt-get install zenity`. The "System" light / dark choice asks the desktop through `dbus-send` (package `dbus`, already on nearly every desktop); without it, "System" is light.
 
 
 ## Run the gallery
