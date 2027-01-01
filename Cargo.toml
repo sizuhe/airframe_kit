@@ -1,6 +1,6 @@
 [package]
 name = "airframe_kit"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 rust-version = "1.95"
 description = "Component kit for egui / eframe apps: themed widgets, cards, bars, window decorations, 2D charts and interactive 3D scenes for simulations"
@@ -26,6 +26,10 @@ rfd = "0.18.0"
 pollster = "1.0.3"
 # Compression of the picture in exported PDFs (files::pdf_from_image); eframe already depends on it.
 flate2 = "1.1.11"
+# Vector PDF export of the charts: PDF objects (pdf-writer), fonts embedded with only the glyphs used (subsetter, without variable fonts), and each character's glyph (skrifa, the same version egui already uses).
+pdf-writer = "0.16.0"
+subsetter = { version = "0.2.6", default-features = false }
+skrifa = "0.49.0"
 # Vertex data as bytes for the GPU scene renderer (already used by egui).
 bytemuck = { version = "1.25.2", features = ["derive"] }
 

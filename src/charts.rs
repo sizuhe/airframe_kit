@@ -34,7 +34,7 @@ use crate::buttons::IconButton;
 use crate::gpu_series::{GpuSeries, Mark};
 use crate::overlay::{PdfExport, corner_buttons, format_value, hover_box};
 use crate::samples::{Extremes, Samples, scan_extremes, scan_limits};
-use crate::theme::{Theme, palette, tint};
+use crate::theme::{ExportTheme, Theme, palette, tint};
 use crate::utils::constants::{
   BORDER_WIDTH, CHART_BAR_FILL_ALPHA, CHART_CURSOR_WIDTH, CHART_DASH_GAP, CHART_DASH_LENGTH, CHART_DECIMATION_FACTOR, CHART_HELP_LEGEND, CHART_HELP_MOVING, CHART_HELP_STATISTICS,
   CHART_HIDDEN_ALPHA, CHART_LEGEND_ALPHA, CHART_LEGEND_GAP, CHART_LEGEND_MARGIN, CHART_LEGEND_PADDING, CHART_LEGEND_SYMBOL, CHART_LEGEND_SYMBOL_HEIGHT, CHART_LINE_WIDTH,
@@ -498,6 +498,12 @@ impl<'a> Chart2D<'a> {
 
 
   pub fn show(self, ui: &mut Ui) -> Response {
+    let plot_id = ui.make_persistent_id(self.id);
+    let mut export = PdfExport::load(ui, plot_id, "chart.pdf", true);
+    // While a PDF is taken, the chart is drawn in Classic light colours, on the CPU and without anything that follows the pointer, and its shapes are recorded.
+    let capturing = export.capturing;
+    let export_theme = capturing.then(|| ExportTheme::begin(ui));
+    let record_start = capturing.then(|| PdfExport::next_shape(ui));
     let colors = palette(ui);
     let theme = Theme::get(ui.ctx());
 
@@ -516,10 +522,6 @@ impl<'a> Chart2D<'a> {
       None
     };
 
-    let plot_id = ui.make_persistent_id(self.id);
-    let mut export = PdfExport::load(ui, plot_id, "chart.pdf");
-    // While the screenshot is taken, the chart is drawn without anything that follows the pointer.
-    let capturing = export.capturing;
     // Mean and ±1σ band, switched on and off with the μ and σ buttons.
     let shown_id = plot_id.with("airframe_statistics");
     let (show_mean, show_std) = if self.statistics {
@@ -637,7 +639,10 @@ impl<'a> Chart2D<'a> {
             SeriesKind::Scatter => Some(Mark::Dots(CHART_POINT_RADIUS)),
             _ => None,
           };
-          if let Some(mark) = mark {
+          // Not for a PDF: what the GPU draws is not in the recorded shapes.
+          if let Some(mark) = mark
+            && !capturing
+          {
             match GpuSeries::new(name.clone(), points, color, mark, plot_id.with(("airframe_series", index)), plot_ui) {
               Ok(series) => {
                 plot_ui.add(series.highlight(highlight));
@@ -686,6 +691,15 @@ impl<'a> Chart2D<'a> {
       data.insert_temp(hidden_id, hidden);
       data.insert_temp(hovered_id, legend_hovered);
     });
+
+    // ---------- PDF RECORDING ----------
+    // Title, plot and legend are drawn by now: everything the PDF shows.
+    if let Some(start) = record_start {
+      export.record(ui, start);
+    }
+    if let Some(export_theme) = export_theme {
+      export_theme.end(ui);
+    }
 
     // ---------- HOVER BOX ----------
     // Not while taking the PDF screenshot, nor over the legend (it would cover the entries).

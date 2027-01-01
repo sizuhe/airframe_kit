@@ -62,6 +62,7 @@ pub mod samples;
 pub mod scene;
 pub mod theme;
 pub(crate) mod utils;
+mod vector_pdf;
 pub mod window;
 
 pub use app_window::AppWindow;

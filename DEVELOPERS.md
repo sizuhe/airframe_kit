@@ -224,7 +224,7 @@ Chart2D::new("field").x_label("z [mm]").y_label("B [µT]")
 |:--|:--|:--|
 | μ | bottom left | each series' mean (dashed line), listed in the legend under its series as `μ = …` |
 | σ | bottom left | each series' ±1 std band (sample standard deviation), listed as `σ = …` |
-| PDF | bottom right | saves the chart as it is on screen, as a one-page PDF, through the system's save dialog; the buttons and the hover box are left out |
+| PDF | bottom right | saves the chart's current view as a one-page vector PDF, through the system's save dialog: lines and shapes stay sharp at any zoom and the text can be selected and searched, in the app's fonts (embedded with only the characters used); always in the Classic light colours, whatever the app's theme and mode; the buttons and the hover box are left out |
 | ⓘ | bottom right | lists the mouse and keyboard controls |
 
 `.statistics(false)`, `.export(false)` and `.help(false)` remove them. Hovering shows the nearest point's values with the series name in bold; the axis labels name the values.
@@ -266,7 +266,7 @@ ui.add(PlaybackControls::new(&mut playback));
 
 A `Scene` holds lines, points, arrows, triangles and labels in world coordinates, with helpers for grids, axes, boxes, meshes, surfaces and vector fields. `Scene3D` owns the view: camera control, projection and drawing. `Scene3D::remembered` keeps the camera itself; use `Scene3D::new(&mut camera)` when the app reads or moves it, with an `.id_salt(...)` for each view when several share a parent.
 
-Like the charts, it shows ⓘ and PDF buttons in the bottom-right corner while the pointer is over it (`.help(false)` and `.export(false)` remove them). Hovering shows what is under the pointer, marked with a ring: a point, an arrow (with its length) or a surface, with its coordinates, named by `.axis_labels(...)`. To show something else there, such as a field value at that spot, give `.hover_lines(|position| ...)`: it gets the position under the pointer in world coordinates and returns the lines (name, value) of the box.
+Like the charts, it shows ⓘ and PDF buttons in the bottom-right corner while the pointer is over it (`.help(false)` and `.export(false)` remove them). Its PDF is a picture of the view, always in the Classic light colours: for that frame the scene is rebuilt with that palette, so the colours the app takes from `scene.palette` change too, while colours it gives itself stay. Hovering shows what is under the pointer, marked with a ring: a point, an arrow (with its length) or a surface, with its coordinates, named by `.axis_labels(...)`. To show something else there, such as a field value at that spot, give `.hover_lines(|position| ...)`: it gets the position under the pointer in world coordinates and returns the lines (name, value) of the box.
 
 | Input | Does |
 |:--|:--|
@@ -296,7 +296,9 @@ for (action, paths) in self.dialogs.poll() {
 }
 ```
 
-`files::pdf_from_image` turns a picture (e.g. a screenshot) into a one-page PDF; the charts and 3D views use it for their PDF export.
+`files::pdf_from_image` turns a picture (e.g. a screenshot) into a one-page PDF; the 3D views use it for their PDF export. The charts write vector PDF instead.
+
+While a view is exported, it is drawn for one frame in the Classic light colours, so it shows them on screen for that frame. A chart is drawn on the CPU for that frame: a scatter series of many points becomes one vector circle per point, so a PDF of a million points is tens of MB. Text in colour emoji, images and GPU-drawn content are not in a chart's PDF.
 
 
 
@@ -345,7 +347,8 @@ Keep long recordings in a `Samples` in the app's state, add points with `push` a
 | `src/charts.rs`, `src/samples.rs` | `Chart2D`, its legend and statistics; `Samples` |
 | `src/gpu_series.rs` | Internal: series of a chart drawn by the OpenGL renderer |
 | `src/overlay.rs` | Internal: hover box, corner buttons (ⓘ, PDF) and PDF export, shared by charts and 3D views |
-| `src/files.rs` | Native file dialogs, PDF writer |
+| `src/files.rs` | Native file dialogs, PDF of a picture |
+| `src/vector_pdf.rs` | Internal: vector PDF of recorded egui shapes, with embedded font subsets |
 | `src/perf.rs` | `FrameStats` |
 | `src/utils/` | Internal: `constants.rs` (every constant, with its unit), `ids.rs` (unique version numbers of data), `style.rs` (look shared by several components) |
 | `src/window/` | Window decorations; `snap_layout.rs`: Windows 11 snap layouts |
@@ -377,7 +380,7 @@ cargo doc --no-deps           # no warnings
 cargo run --example gallery
 ```
 
-In the gallery, go through every page in light and dark mode, with both presets. Pages with interaction to try by hand: charts (hover, μ / σ, legend clicks, zoom, span and cursor, PDF export), the disabled icon button, 3D (hover, turn, PDF export), file menu and attachments (native dialogs), dock layout (drag panels).
+In the gallery, go through every page in light and dark mode, with both presets. Pages with interaction to try by hand: charts (hover, μ / σ, legend clicks, zoom, span and cursor, PDF export: open it, zoom in, select the text), the disabled icon button, 3D (hover, turn, PDF export), file menu and attachments (native dialogs), dock layout (drag panels).
 
 
 ## Releases

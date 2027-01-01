@@ -21,7 +21,7 @@ use crate::scene::camera::OrbitCamera;
 use crate::scene::gpu::{self, GpuFrame, GpuView};
 use crate::scene::math::{Vec3, cross, dot, norm, normalize, sub};
 use crate::scene::primitives::{Block, Layer, Scene, double, hash_of};
-use crate::theme::{darken, palette};
+use crate::theme::{ExportTheme, darken, palette};
 use crate::utils::constants::{
   SCENE_AMBIENT_LIGHT, SCENE_ARROW_HEAD_BASE, SCENE_ARROW_HEAD_FRACTION, SCENE_ARROW_HEAD_HALF_WIDTH, SCENE_ARROW_HEAD_WIDTHS, SCENE_ARROW_MIN_LENGTH, SCENE_GIZMO_LABEL_OFFSET,
   SCENE_GIZMO_LENGTH, SCENE_GIZMO_OFFSET, SCENE_GIZMO_WIDTH, SCENE_HELP, SCENE_PICK_DISTANCE, SCENE_PICK_RING, SCENE_PICK_RING_WIDTH, SCENE_ROTATE_SPEED, SCENE_ROUNDING_MARGIN,
@@ -487,9 +487,10 @@ impl<'a> Scene3D<'a> {
     }
 
     // ---------- SCENE ----------
-    // While the PDF screenshot is taken, the view is drawn without the hover box and buttons.
-    let mut export = PdfExport::load(ui, view_id, "scene.pdf");
+    // While the PDF screenshot is taken, the view is drawn in Classic light colours, without the hover box and buttons. The scene is rebuilt for it, because its colours come from the palette.
+    let mut export = PdfExport::load(ui, view_id, "scene.pdf", false);
     let capturing = export.capturing;
+    let export_theme = capturing.then(|| ExportTheme::begin(ui));
     let mut memory: ViewMemory = ui.data_mut(|data| data.remove_temp(view_id)).unwrap_or_default();
     // The theme is baked into the scene's colours, so a change of theme or mode also rebuilds it.
     let palette = palette(ui);
@@ -535,6 +536,9 @@ impl<'a> Scene3D<'a> {
     let buttons = !capturing && ui.rect_contains_pointer(rect);
     corner_buttons(ui, view_id, rect, buttons, self.help.then_some(SCENE_HELP.as_slice()), self.export.then_some(&mut export), rect);
     export.store(ui, view_id);
+    if let Some(export_theme) = export_theme {
+      export_theme.end(ui);
+    }
 
     ui.data_mut(|data| data.insert_temp(view_id, memory));
     if remember {

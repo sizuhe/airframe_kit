@@ -407,6 +407,53 @@ impl Theme {
 }
 
 
+/// Classic light colours, put in place while a view is drawn for a PDF export, whatever the app's theme and mode: the app's fonts, shapes and sizes stay. `end` puts the app's theme and style back.
+pub(crate) struct ExportTheme {
+  style: Arc<egui::Style>,
+  /// Theme stored in the context before, if one was installed.
+  theme: Option<Theme>,
+}
+
+
+impl ExportTheme {
+  pub(crate) fn begin(ui: &mut egui::Ui) -> ExportTheme {
+    let ctx = ui.ctx().clone();
+    let saved_theme = ctx.data(|data| data.get_temp::<Theme>(Id::unique(THEME_ID)));
+    let classic = Palette::from_colors(ThemeColors::CLASSIC_LIGHT);
+    // Both palettes, so components that read the dark one also get Classic light.
+    let export = Theme {
+      light: classic,
+      dark: classic,
+      ..Theme::get(&ctx)
+    };
+    ctx.data_mut(|data| data.insert_temp(Id::unique(THEME_ID), export));
+
+    // The view's own style (spacing, text sizes), with egui's light visuals under Airframe's colours.
+    let saved_style = ui.style().clone();
+    let mut style = (*saved_style).clone();
+    style.visuals = egui::Visuals::light();
+    export.apply(&mut style, &classic);
+    ui.set_style(style);
+    ExportTheme {
+      style: saved_style,
+      theme: saved_theme,
+    }
+  }
+
+
+  pub(crate) fn end(self, ui: &mut egui::Ui) {
+    ui.set_style(self.style);
+    ui.ctx().data_mut(|data| {
+      if let Some(theme) = self.theme {
+        data.insert_temp(Id::unique(THEME_ID), theme);
+      } else {
+        data.remove_temp::<Theme>(Id::unique(THEME_ID));
+      }
+    });
+  }
+}
+
+
 /// Light / dark / system switch: a [`Segmented`](crate::Segmented) control bound to egui's theme preference, so it changes the theme of the whole app.
 #[must_use = "add it with `ui.add(theme_switch)`"]
 #[derive(Debug, Clone, Copy, Default)]

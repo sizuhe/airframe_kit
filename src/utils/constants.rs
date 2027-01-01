@@ -408,6 +408,17 @@ pub const VALUE_MAX_DECIMALS: f64 = 6.0;
 
 
 
+// ==================== VECTOR PDF ====================
+/// Distance of the control points of a cubic curve that draws a quarter circle, per unit of radius: 4/3 · (√2 − 1), which puts the middle of the curve on the circle (own calculation; the largest error elsewhere is below 0.03 % of the radius).
+pub const PDF_CIRCLE_CONTROL: f32 = 0.552_284_8;
+/// Units per em of PDF glyph space, in which font widths and bounding boxes are given.
+/// See `ISO32000` in `docs/references.md`.
+pub const PDF_GLYPH_UNITS: f32 = 1000.0;
+/// Vertical stem width written in font descriptors: a required entry that viewers only use for fonts that are not embedded, so any typical value works (assumption).
+pub const PDF_FONT_STEM_V: f32 = 80.0;
+
+
+
 // ==================== CHARTS ====================
 /// Line series are reduced when they have more than this many points per pixel column in view.
 pub const CHART_DECIMATION_FACTOR: usize = 4;
