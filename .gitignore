@@ -5,6 +5,8 @@
 
 
 
+# ---------- AI WORKFLOW ----------
+# Uncomment the following lines when developing
 .claude/
 .ai_work/
 /tests/

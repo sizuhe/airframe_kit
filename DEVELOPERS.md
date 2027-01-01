@@ -260,6 +260,8 @@ ui.add(ColorBar::new(Colormap::Viridis, 0.0, 1.0).label("|B| [µT]"));
 ui.add(PlaybackControls::new(&mut playback));
 ```
 
+`PlaybackControls` offers the speeds 0.1, 0.25, 0.5, 1, 2 and 4 (simulation seconds per real second). For a simulation much slower or faster than real time, give others with `.speeds(&[10.0, 100.0, 1_000.0])`. Speeds are never negative: a negative, NaN or infinite speed is used as 0, and at speed 0 playback pauses (Play does not start it). `.unit("ms")` changes the unit of the shown time, and `.id_salt(...)` is needed when several controls share a parent.
+
 A `Scene` holds lines, points, arrows, triangles and labels in world coordinates, with helpers for grids, axes, boxes, meshes, surfaces and vector fields. `Scene3D` owns the view: camera control, projection and drawing. `Scene3D::remembered` keeps the camera itself; use `Scene3D::new(&mut camera)` when the app reads or moves it, with an `.id_salt(...)` for each view when several share a parent.
 
 Like the charts, it shows ⓘ and PDF buttons in the bottom-right corner while the pointer is over it (`.help(false)` and `.export(false)` remove them). Hovering shows what is under the pointer, marked with a ring: a point, an arrow (with its length) or a surface, with its coordinates, named by `.axis_labels(...)`. To show something else there, such as a field value at that spot, give `.hover_lines(|position| ...)`: it gets the position under the pointer in world coordinates and returns the lines (name, value) of the box.

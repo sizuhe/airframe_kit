@@ -583,6 +583,8 @@ pub const COLORBAR_PIECE_OVERLAP: f32 = 0.5;
 
 
 // ==================== PLAYBACK ====================
+/// Default identity of `PlaybackControls`, when the app gives no `id_salt`.
+pub const PLAYBACK_ID: &str = "airframe_playback";
 /// Longest frame step taken into account \[s\]: after a pause or a slow frame the time does not jump.
 pub const PLAYBACK_MAX_STEP: f64 = 0.1;
 /// Speeds offered by the controls \[simulation seconds per real second\].
