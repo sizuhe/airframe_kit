@@ -34,6 +34,10 @@ const VOLTAGE_DEFAULT: f64 = 32.0;
 /// Duration of the demo simulation loop \[s\].
 const SIMULATION_DURATION: f64 = 8.0;
 
+/// Height of the docks of movable panels on the charts page and in the simulation page's left column \[px\].
+const CHARTS_DOCK_HEIGHT: f32 = 340.0;
+const SIMULATION_DOCK_HEIGHT: f32 = 300.0;
+
 
 
 // ==================== FUNCTIONS ====================
@@ -49,6 +53,17 @@ fn dipole_field(point: Vec3, axis: Vec3) -> Vec3 {
   let unit = scale(point, 1.0 / r);
 
   scale(sub(scale(unit, 3.0 * dot(axis, unit)), axis), 1.0 / r.powf(3.0))
+}
+
+
+/// Field along the axis of the demo cage: 300 µT in the centre, falling off beyond ±400 mm ([z \[mm\], B \[µT\]], made-up shape).
+fn field_points() -> Vec<[f64; 2]> {
+  (-100..=100)
+    .map(|i| {
+      let z = i as f64 * 5.0;
+      [z, 300.0 / (1.0 + (z / 400.0).powf(4.0))]
+    })
+    .collect()
 }
 
 
@@ -138,8 +153,8 @@ impl Choice for Shape {
 /// Colour themes to pick from in the settings menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ThemeChoice {
-  Warm,
   Classic,
+  Warm,
 }
 
 
@@ -154,13 +169,22 @@ impl ThemeChoice {
 
 
 impl Choice for ThemeChoice {
-  const ALL: &'static [ThemeChoice] = &[ThemeChoice::Warm, ThemeChoice::Classic];
+  const ALL: &'static [ThemeChoice] = &[ThemeChoice::Classic, ThemeChoice::Warm];
 
 
   fn label(self) -> &'static str {
     match self {
       ThemeChoice::Warm => "Warm",
       ThemeChoice::Classic => "Classic",
+    }
+  }
+
+
+  // Colour temperature; the sun and moon already mean light and dark mode.
+  fn icon(self) -> Option<&'static str> {
+    match self {
+      ThemeChoice::Warm => Some(icons::THERMOMETER_HOT),
+      ThemeChoice::Classic => Some(icons::THERMOMETER_COLD),
     }
   }
 }
@@ -177,35 +201,32 @@ enum FileAction {
 }
 
 
-/// Panels of the dock page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DockPanel {
+/// Panels of the dock group: they can be moved between the docks of the dock, charts and simulation pages, or popped out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum GalleryPanel {
   Parameters,
   Field,
   Results,
   Notes,
   Log,
+  Signal,
+  Profile,
+  Help,
 }
 
 
-impl DockPanel {
+impl GalleryPanel {
   fn title(self) -> &'static str {
     match self {
-      DockPanel::Parameters => "Parameters",
-      DockPanel::Field => "Field",
-      DockPanel::Results => "Results",
-      DockPanel::Notes => "Notes",
-      DockPanel::Log => "Log",
+      GalleryPanel::Parameters => "Parameters",
+      GalleryPanel::Field => "Field",
+      GalleryPanel::Results => "Results",
+      GalleryPanel::Notes => "Notes",
+      GalleryPanel::Log => "Log",
+      GalleryPanel::Signal => "Live signal",
+      GalleryPanel::Profile => "Field profile",
+      GalleryPanel::Help => "About these panels",
     }
-  }
-
-
-  /// Starting layout: parameters on the left, the field plot top right, three tabs under it.
-  fn layout() -> DockLayout<DockPanel> {
-    let mut layout = DockLayout::new(vec![DockPanel::Parameters]);
-    let [_, right] = layout.main_surface_mut().split_right(NodeIndex::root(), 0.32, vec![DockPanel::Field]);
-    layout.main_surface_mut().split_below(right, 0.58, vec![DockPanel::Results, DockPanel::Notes, DockPanel::Log]);
-    layout
   }
 }
 
@@ -249,7 +270,6 @@ struct Gallery {
   // Charts
   signal: Samples,
   // Dock layout
-  dock: DockLayout<DockPanel>,
   docking: bool,
   // Native file dialogs
   dialogs: FileDialogs<FileAction>,
@@ -264,7 +284,7 @@ impl Gallery {
 
     Gallery {
       page: Page::Buttons,
-      theme: ThemeChoice::Warm,
+      theme: ThemeChoice::Classic,
       sidebar_collapsed: false,
       free_grid: false,
       bold: true,
@@ -296,7 +316,6 @@ impl Gallery {
         let t = i as f64 * 1e-3;
         [t, (TAU * 0.2 * t).sin() + (0.3 * (TAU * 7.0 * t).sin()) + (0.05 * (i as f64 * 0.37).sin())]
       }).collect(),
-      dock: DockPanel::layout(),
       docking: true,
       dialogs: FileDialogs::new(),
       file_status: "No file chosen yet.".into(),
@@ -674,57 +693,108 @@ impl Gallery {
   fn dock(&mut self, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
       ui.add(Switch::new(&mut self.docking).label("Docking"));
-      if ui.add(Button::secondary("Reset layout").icon(icons::ARROW_COUNTER_CLOCKWISE)).clicked() {
-        self.dock = DockPanel::layout();
+      if ui
+        .add(Button::secondary("Reset layout").icon(icons::ARROW_COUNTER_CLOCKWISE))
+        .on_hover_text("Puts every panel of every page back where it started")
+        .clicked()
+      {
+        self.panels().reset(ui.ctx());
       }
-      ui.weak(if self.docking {
-        "Drag a tab onto another panel, onto one of its edges, or out of the dock. Drag the gaps to resize."
-      } else {
-        "Layout locked: panels only resize."
-      });
+    });
+    // Under the controls, where it wraps: in the row it would not, and a row wider than the window widens the page and the dock with it.
+    ui.weak(if self.docking {
+      "Drag a tab onto another panel or onto one of its edges; right-click it to move it to another page; its arrow pops it out. Drag the gaps to resize."
+    } else {
+      "Layout locked: panels only resize."
     });
     ui.add_space(8.0);
 
-    // The closures borrow single fields, so they can run while the dock borrows `self.dock`.
-    let (length, voltage, materials, material) = (&mut self.length, &mut self.voltage, &self.materials, &mut self.material);
-    Dock::new("gallery_dock", &mut self.dock).docking(self.docking).show(ui, |panel| panel.title().to_owned(), |ui, panel| match panel {
-      DockPanel::Parameters => {
+    self.panels().show(ui, Page::Dock, |panel| panel.title().to_owned(), |ui, panel| self.draw_panel(ui, panel));
+  }
+
+
+  /// The docks of the dock group and the layouts they start with, named after their pages. Airframe remembers where each panel is, so this is the same in every frame.
+  fn panels(&self) -> DockGroup<GalleryPanel> {
+    // Dock page: parameters on the left, the field plot top right, three tabs under it.
+    let mut dock = DockLayout::new(vec![GalleryPanel::Parameters]);
+    let [_, right] = dock.main_surface_mut().split_right(NodeIndex::root(), 0.32, vec![GalleryPanel::Field]);
+    dock
+      .main_surface_mut()
+      .split_below(right, 0.58, vec![GalleryPanel::Results, GalleryPanel::Notes, GalleryPanel::Log]);
+
+    let mut charts = DockLayout::new(vec![GalleryPanel::Signal]);
+    charts.main_surface_mut().split_right(NodeIndex::root(), 0.7, vec![GalleryPanel::Help]);
+
+    DockGroup::new("gallery_panels")
+      .docking(self.docking)
+      .dock(Page::Dock, dock)
+      .dock(Page::Charts, charts)
+      .dock(Page::Simulation, DockLayout::new(vec![GalleryPanel::Profile]))
+  }
+
+
+  /// Contents of a panel of the dock group, wherever it is: in a dock of any page or in its own window.
+  fn draw_panel(&mut self, ui: &mut egui::Ui, panel: &mut GalleryPanel) {
+    match panel {
+      GalleryPanel::Parameters => {
         Form::new("dock_parameters").rows(ui, |form| {
-          form.row("Side", NumberInput::new(length).scale(1e3).unit("mm").range(100.0..=5000.0).step(10.0).decimals(0));
-          form.row("Voltage", NumberInput::new(voltage).unit("V").range(0.0..=60.0).decimals(1));
-          form.row("Material", Combobox::new("dock_material", material, materials).width(140.0));
+          form.row(
+            "Side",
+            NumberInput::new(&mut self.length).scale(1e3).unit("mm").range(100.0..=5000.0).step(10.0).decimals(0),
+          );
+          form.row("Voltage", NumberInput::new(&mut self.voltage).unit("V").range(0.0..=60.0).decimals(1));
+          form.row("Material", Combobox::new("dock_material", &mut self.material, &self.materials).width(140.0));
         });
       }
-      DockPanel::Field => {
-        let field: Vec<[f64; 2]> = (-100..=100).map(|i| {
-          let z = i as f64 * 5.0;
-          [z, 300.0 / (1.0 + (z / 400.0).powf(4.0))]
-        }).collect();
-        Chart2D::new("dock_field").x_label("z [mm]").y_label("B [µT]").line("Model", field).show(ui);
+      GalleryPanel::Field => {
+        Chart2D::new("dock_field").x_label("z [mm]").y_label("B [µT]").line("Model", field_points()).show(ui);
       }
-      DockPanel::Results => {
-        DataTable::new("dock_results").header(["", "Interior (Z)", "Middle (X)", "Exterior (Y)"]).row("Resistance [Ω]", ["7.43", "7.96", "8.49"]).row("Max current [A]", ["4.309", "4.021", "3.769"]).show(ui);
+      GalleryPanel::Results => {
+        DataTable::new("dock_results")
+          .header(["", "Interior (Z)", "Middle (X)", "Exterior (Y)"])
+          .row("Resistance [Ω]", ["7.43", "7.96", "8.49"])
+          .row("Max current [A]", ["4.309", "4.021", "3.769"])
+          .show(ui);
       }
-      DockPanel::Notes => {
+      GalleryPanel::Notes => {
         ui.label("Panels keep their state while they move: this text, the inputs and the chart zoom stay as they are.");
       }
-      DockPanel::Log => {
+      GalleryPanel::Log => {
         Alert::new(Tone::Success, "Design calculated").show(ui);
         Alert::new(Tone::Info, "Layout restored").show(ui);
       }
-    });
+      // `Samples` keeps the lowest and highest value of every block of points, so the cost does not depend on how many there are; zoom in to see every sample.
+      GalleryPanel::Signal => {
+        Chart2D::new("signal_chart")
+          .x_label("t [s]")
+          .y_label("V")
+          .height(220.0)
+          .line("Signal", &self.signal)
+          .show(ui);
+      }
+      GalleryPanel::Profile => {
+        Chart2D::new("profile_chart")
+          .x_label("z [mm]")
+          .y_label("B [µT]")
+          .height(200.0)
+          .line("Model", field_points())
+          .show(ui);
+      }
+      GalleryPanel::Help => {
+        ui.label("Drag a tab onto another panel to stack them, or onto one of its edges to split it. Right-click a tab to move it to the dock of the other page or to an open window. The arrow at the right of a tab bar pops that panel out to its own window, where it can be docked again.");
+      }
+    }
   }
 
 
   fn charts(&mut self, ui: &mut egui::Ui) {
-    let field: Vec<[f64; 2]> = (-100..=100).map(|i| {
-      let z = i as f64 * 5.0;
-      [z, 300.0 / (1.0 + (z / 400.0).powf(4.0))]
-    }).collect();
-    let samples: Vec<[f64; 2]> = (-10..=10).map(|i| {
-      let z = i as f64 * 45.0;
-      [z, (300.0 / (1.0 + (z / 400.0).powf(4.0))) + (7.0 * (i as f64 * 1.7).sin())]
-    }).collect();
+    let field = field_points();
+    let samples: Vec<[f64; 2]> = (-10..=10)
+      .map(|i| {
+        let z = i as f64 * 45.0;
+        [z, (300.0 / (1.0 + (z / 400.0).powf(4.0))) + (7.0 * (i as f64 * 1.7).sin())]
+      })
+      .collect();
 
     GridLayout::new("charts").columns(2).min_column_width(380.0).show(ui, |grid| {
       grid.cell(|ui| {
@@ -750,9 +820,14 @@ impl Gallery {
       });
     });
 
-    // `Samples` keeps the lowest and highest value of every block of points, so the cost does not depend on how many there are; zoom in to see every sample.
-    Card::new().title("Live signal").note("100 000 samples").fill_height(false).show(ui, |ui| {
-      Chart2D::new("signal_chart").x_label("t [s]").y_label("V").height(220.0).line("Signal", &self.signal).show(ui);
+    // Panels the user can move to the simulation page with a right-click on their tab, or pop out to their own window.
+    ui.add_space(12.0);
+    let size = egui::vec2(ui.available_width(), CHARTS_DOCK_HEIGHT);
+    ui.allocate_ui(size, |ui| {
+      ui.set_min_size(size);
+      self
+        .panels()
+        .show(ui, Page::Charts, |panel| panel.title().to_owned(), |ui, panel| self.draw_panel(ui, panel));
     });
   }
 
@@ -761,27 +836,39 @@ impl Gallery {
     self.playback.advance(ui.ctx());
     let (mut left, mut right) = SplitView::new("simulation").split(ui);
 
-    // One accordion per group: open by default, folded away when not needed.
-    Card::input("Simulation").show(&mut left, |ui| {
-      Accordion::new("Layers").icon(icons::STACK).default_open(true).show(ui, |ui| {
-        ui.add(Switch::new(&mut self.show_surface).label("Wave surface"));
-        ui.add(Switch::new(&mut self.show_field).label("Rotating dipole field"));
-        ui.add(Switch::new(&mut self.show_particles).label("Orbiting particles"));
-      });
+    // The inputs, then the dock of this page, scrolling together.
+    egui::ScrollArea::vertical().auto_shrink(false).show(&mut left, |ui| {
+      // One accordion per group: open by default, folded away when not needed.
+      Card::input("Simulation").fill_height(false).scroll(false).show(ui, |ui| {
+        Accordion::new("Layers").icon(icons::STACK).default_open(true).show(ui, |ui| {
+          ui.add(Switch::new(&mut self.show_surface).label("Wave surface"));
+          ui.add(Switch::new(&mut self.show_field).label("Rotating dipole field"));
+          ui.add(Switch::new(&mut self.show_particles).label("Orbiting particles"));
+        });
 
-      Accordion::new("Display").icon(icons::SLIDERS_HORIZONTAL).default_open(true).show(ui, |ui| {
-        Form::new("simulation_form").rows(ui, |form| {
-          form.row("Colour map", Select::of("colormap", &mut self.colormap).width(110.0));
-          form.row("Arrow length", NumberInput::new(&mut self.arrow_scale).range(0.02..=0.5).step(0.02).decimals(2));
+        Accordion::new("Display").icon(icons::SLIDERS_HORIZONTAL).default_open(true).show(ui, |ui| {
+          Form::new("simulation_form").rows(ui, |form| {
+            form.row("Colour map", Select::of("colormap", &mut self.colormap).width(110.0));
+            form.row("Arrow length", NumberInput::new(&mut self.arrow_scale).range(0.02..=0.5).step(0.02).decimals(2));
+          });
+        });
+
+        Accordion::new("Legend").icon(icons::PALETTE).default_open(true).show(ui, |ui| {
+          ui.add(ColorBar::new(self.colormap, 0.0, 1.0).label("Height / field strength [a.u.]"));
+        });
+
+        Accordion::new("Playback").icon(icons::PLAY).default_open(true).show(ui, |ui| {
+          ui.add(PlaybackControls::new(&mut self.playback));
         });
       });
 
-      Accordion::new("Legend").icon(icons::PALETTE).default_open(true).show(ui, |ui| {
-        ui.add(ColorBar::new(self.colormap, 0.0, 1.0).label("Height / field strength [a.u.]"));
-      });
-
-      Accordion::new("Playback").icon(icons::PLAY).default_open(true).show(ui, |ui| {
-        ui.add(PlaybackControls::new(&mut self.playback));
+      ui.add_space(12.0);
+      let size = egui::vec2(ui.available_width(), SIMULATION_DOCK_HEIGHT);
+      ui.allocate_ui(size, |ui| {
+        ui.set_min_size(size);
+        self
+          .panels()
+          .show(ui, Page::Simulation, |panel| panel.title().to_owned(), |ui, panel| self.draw_panel(ui, panel));
       });
     });
 
@@ -897,9 +984,13 @@ impl Gallery {
         DropdownMenu::icon(icons::GEAR_SIX).tooltip("Settings").align(RectAlign::TOP_END).keep_open().show(ui, |ui| {
           ui.strong("Settings");
           ui.separator();
-          let colours = Form::new("settings").rows(ui, |form| {
-            form.row("Mode", ThemeSwitch::new());
-            form.row("Colours", Segmented::of(&mut self.theme))
+          // Icons only, with the names as tooltips (`Segmented::of` shows the texts only, so the labels are built here).
+          let labels: Vec<(ThemeChoice, String)> = ThemeChoice::ALL.iter().map(|&choice| (choice, format!("{} {}", choice.icon().unwrap_or_default(), choice.label()))).collect();
+          let options: Vec<(ThemeChoice, &str)> = labels.iter().map(|(choice, label)| (*choice, label.as_str())).collect();
+          // No smallest label width: the labels sit right next to their controls.
+          let colours = Form::new("settings").label_width(0.0).rows(ui, |form| {
+            form.row("Mode", ThemeSwitch::new().icons_only(true));
+            form.row("Colours", Segmented::new(&mut self.theme, &options).icons_only(true))
           });
           if colours.changed() {
             self.theme.theme().install(ui.ctx());
@@ -943,5 +1034,8 @@ impl eframe::App for Gallery {
         });
       }
     });
+
+    // Panels popped out of the dock group, whichever page is shown.
+    self.panels().show_windows(ui.ctx(), |panel| panel.title().to_owned(), |ui, panel| self.draw_panel(ui, panel));
   }
 }

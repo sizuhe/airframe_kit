@@ -9,6 +9,7 @@ Add one line for each accepted decision. The agents use this list to find them.
 
 File | Decision | Status
 :--|:--|:--
+[001-dock-group-only-dock.md](001-dock-group-only-dock.md) | Every dock belongs to a `DockGroup`; `Dock` is removed (0.3.0) | accepted
 
 
 ## Text to copy into a new file

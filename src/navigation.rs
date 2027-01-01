@@ -140,6 +140,7 @@ pub struct Segmented<'a, T: PartialEq + Clone> {
   options: Cow<'a, [(T, &'a str)]>,
   size: Size,
   full_width: bool,
+  icons_only: bool,
 }
 
 
@@ -150,6 +151,7 @@ impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
       options: options.into(),
       size: Size::default(),
       full_width: false,
+      icons_only: false,
     }
   }
 
@@ -164,6 +166,7 @@ impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
       options: choice::options(),
       size: Size::default(),
       full_width: false,
+      icons_only: false,
     }
   }
 
@@ -179,6 +182,23 @@ impl<'a, T: PartialEq + Clone> Segmented<'a, T> {
   pub fn full_width(mut self) -> Self {
     self.full_width = true;
     self
+  }
+
+
+  /// Shows only the icon of each option whose label starts with one (e.g. `format!("{SUN} Light")`), and its text as the segment's tooltip: a compact control for icons that are clear enough. Labels without an icon keep their text.
+  pub fn icons_only(mut self, icons_only: bool) -> Self {
+    self.icons_only = icons_only;
+    self
+  }
+
+
+  /// What a segment shows for `label`: its icon, its text, and the tooltip that replaces the text with [`Segmented::icons_only`].
+  fn split_label(label: &str, icons_only: bool) -> (Option<&str>, &str, Option<&str>) {
+    let (icon, text) = icons::split_icon(label);
+    if icons_only && icon.is_some() {
+      return (icon, "", (!text.is_empty()).then_some(text));
+    }
+    (icon, text, None)
   }
 }
 
@@ -202,7 +222,7 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
           ui.spacing_mut().item_spacing.x = SEGMENTED_GAP;
           let font = egui::FontId::proportional(self.size.text_size());
           let mut widths: Vec<f32> = self.options.iter().map(|(_, label)| {
-            let (icon, text) = icons::split_icon(label);
+            let (icon, text, _) = Self::split_label(label, self.icons_only);
             let (_, width) = icons::label_layout(ui.painter(), icon.map(|icon| (icon, font.size)), text, &font, colors.text_strong);
             width + (2.0 * SEGMENTED_PADDING)
           }).collect();
@@ -218,13 +238,16 @@ impl<T: PartialEq + Clone> Widget for Segmented<'_, T> {
               colors.text_strong
             };
             // A leading icon is centred by its shape and the text by its capitals (see icons::paint_label).
-            let (icon, text) = icons::split_icon(label);
+            let (icon, text, tooltip) = Self::split_label(label, self.icons_only);
             let icon = icon.map(|icon| (icon, font.size));
             let mut button = egui::Button::new("").min_size(Vec2::new(width, segment_height)).frame_when_inactive(selected);
             if selected {
               button = button.fill(colors.accent);
             }
-            let response = ui.add(button);
+            let mut response = ui.add(button);
+            if let Some(tooltip) = tooltip {
+              response = response.on_hover_text(tooltip);
+            }
             icons::paint_label(ui.painter(), response.rect, Align::Center, icon, text, &font, color);
             if response.clicked() && !selected {
               *self.value = option.clone();
@@ -504,6 +527,33 @@ impl MenuItem {
     self.enabled = enabled;
     self
   }
+
+
+  /// Width the item needs \[px\]. Setting a menu to the widest of its items keeps it as narrow as its content.
+  pub(crate) fn needed_width(&self, ui: &Ui) -> f32 {
+    let colors = palette(ui);
+    let theme = Theme::get(ui.ctx());
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text = ui.painter().layout_no_wrap(self.text.clone(), font.clone(), colors.text_strong);
+    let shortcut = self
+      .shortcut
+      .as_ref()
+      .map(|shortcut| ui.painter().layout_no_wrap(shortcut.clone(), font.clone(), colors.text_weak).size().x);
+    Self::calculate_width(theme.icon_size, text.size().x, shortcut)
+  }
+
+
+  /// Distance from the left of the row to its text: padding, icon column and gap \[px\].
+  fn calculate_text_left(icon_size: f32) -> f32 {
+    LIST_ROW_PADDING + icon_size + MENU_ITEM_GAP
+  }
+
+
+  /// Width of a row with a text and an optional shortcut of these widths \[px\]: text start, text, gap and shortcut, padding.
+  fn calculate_width(icon_size: f32, text_width: f32, shortcut_width: Option<f32>) -> f32 {
+    let shortcut = shortcut_width.map_or(0.0, |width| MENU_ITEM_SHORTCUT_GAP + width);
+    Self::calculate_text_left(icon_size) + text_width + shortcut + LIST_ROW_PADDING
+  }
 }
 
 
@@ -521,9 +571,10 @@ impl Widget for MenuItem {
     let text = ui.painter().layout_no_wrap(self.text, font.clone(), color);
     let shortcut = self.shortcut.map(|shortcut| ui.painter().layout_no_wrap(shortcut, font, colors.text_weak));
 
-    let text_left = LIST_ROW_PADDING + theme.icon_size + MENU_ITEM_GAP;
-    let shortcut_width = shortcut.as_ref().map_or(0.0, |galley| MENU_ITEM_SHORTCUT_GAP + galley.size().x);
-    let width = ui.available_width().max(text_left + text.size().x + shortcut_width + LIST_ROW_PADDING);
+    let text_left = Self::calculate_text_left(theme.icon_size);
+    let width = ui
+      .available_width()
+      .max(Self::calculate_width(theme.icon_size, text.size().x, shortcut.as_ref().map(|galley| galley.size().x)));
     let sense = if self.enabled {
       Sense::click()
     } else {

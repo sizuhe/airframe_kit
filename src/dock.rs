@@ -1,22 +1,18 @@
-//! [`Dock`]: freeform layout of the panels inside a page, on [`egui_dock`]. Drag a panel's tab onto another panel to stack them as tabs, onto one of its edges to split it, or out of the dock to float it; drag the gaps between panels to resize them. With [`Dock::docking`] off the layout is locked: panels keep their place and can only be resized.
+//! Layout of the docks and their look, on [`egui_dock`]. The docks themselves are [`DockGroup`](crate::DockGroup): a [`DockLayout`] is the layout a dock starts with, built with its splits.
 //!
 //! ```ignore
-//! // Once (e.g. in the app's constructor): the panels and where they start.
 //! let mut layout = DockLayout::new(vec![Panel::Parameters]);
 //! let [_, chart] = layout.main_surface_mut().split_right(NodeIndex::root(), 0.35, vec![Panel::Chart]);
 //! layout.main_surface_mut().split_below(chart, 0.6, vec![Panel::Table, Panel::Notes]);
-//! // Every frame:
-//! Dock::new("page", &mut self.layout).docking(self.docking).show(ui, |panel| panel.title(), |ui, panel| match panel { ... });
 //! ```
 //!
-//! The layout is the app's own state, so it survives page changes and panels can hold data. Titles must be unique within a dock (they identify the panels). For anything this wrapper does not cover, use `egui_dock` directly: it is re-exported as [`egui_dock`], and [`style`] gives it Airframe's look.
+//! For anything [`DockGroup`](crate::DockGroup) does not cover, use `egui_dock` directly: it is re-exported as [`egui_dock`], [`style`] gives it Airframe's look, and `show_clipped` keeps it inside a scroll area.
 
 
-
-use std::marker::PhantomData;
 
 use eframe::egui;
-use egui::{CornerRadius, Margin, Stroke, Ui, WidgetText};
+use egui::layers::ShapeIdx;
+use egui::{CornerRadius, Margin, Stroke, Ui};
 
 pub use egui_dock;
 pub use egui_dock::{DockState as DockLayout, NodeIndex, SurfaceIndex};
@@ -83,97 +79,17 @@ pub fn style(ui: &Ui) -> egui_dock::Style {
 }
 
 
-
-// ==================== STRUCTS ====================
-/// Freeform dock of panels: drag tabs to rearrange, split and float them, or lock the layout with [`Dock::docking`].
-#[must_use = "call `.show(ui, |panel| title, |ui, panel| contents)`"]
-pub struct Dock<'a, Panel> {
-  id: egui::IdSalt,
-  layout: &'a mut DockLayout<Panel>,
-  docking: bool,
-  closable: bool,
-}
-
-
-/// Adapter from the two closures of [`Dock::show`] to `egui_dock`'s tab viewer.
-struct Viewer<Panel, Title, Contents> {
-  dock_id: egui::Id,
-  title: Title,
-  contents: Contents,
-  closable: bool,
-  panel: PhantomData<fn(&mut Panel)>,
-}
-
-
-impl<Panel, Title, Contents> egui_dock::TabViewer for Viewer<Panel, Title, Contents>
-where
-  Title: FnMut(&Panel) -> String,
-  Contents: FnMut(&mut Ui, &mut Panel),
-{
-  type Tab = Panel;
-
-
-  fn id(&mut self, panel: &mut Panel) -> egui::Id {
-    self.dock_id.with((self.title)(panel))
-  }
-
-
-  fn title(&mut self, panel: &mut Panel) -> WidgetText {
-    (self.title)(panel).into()
-  }
-
-
-  fn ui(&mut self, ui: &mut Ui, panel: &mut Panel) {
-    (self.contents)(ui, panel);
-  }
-
-
-  fn is_closeable(&self, _panel: &Panel) -> bool {
-    self.closable
-  }
-}
-
-
-impl<'a, Panel> Dock<'a, Panel> {
-  /// `id_salt` must be unique among the docks of the same parent; `layout` is the app's state of this dock.
-  pub fn new(id_salt: impl egui::AsIdSalt, layout: &'a mut DockLayout<Panel>) -> Self {
-    Dock {
-      id: egui::IdSalt::new(id_salt),
-      layout,
-      docking: true,
-      closable: false,
+/// Draws `show` (an `egui_dock` area) clipped to what `ui` shows. `egui_dock` clips each panel to its own rectangle only, so inside a scroll area a dock scrolled under a bar would be painted over it.
+pub fn show_clipped<R>(ui: &mut Ui, show: impl FnOnce(&mut Ui) -> R) -> R {
+  let visible = ui.clip_rect();
+  let layer = ui.layer_id();
+  let first = ui.ctx().graphics(|graphics| graphics.get(layer).map_or(0, |list| list.next_idx().0));
+  let inner = show(ui);
+  ui.ctx().graphics_mut(|graphics| {
+    let list = graphics.entry(layer);
+    for index in first..list.next_idx().0 {
+      list.mutate_shape(ShapeIdx(index), |shape| shape.clip_rect = shape.clip_rect.intersect(visible));
     }
-  }
-
-
-  /// Whether panels can be dragged to other places, tabs or floating windows (default). Off, the layout is locked and only the gaps between panels still resize them.
-  pub fn docking(mut self, docking: bool) -> Self {
-    self.docking = docking;
-    self
-  }
-
-
-  /// Shows a close button on each tab (off by default: a closed panel only comes back if the app adds it again).
-  pub fn closable(mut self, closable: bool) -> Self {
-    self.closable = closable;
-    self
-  }
-
-
-  /// Draws the dock in the remaining space. `title` names a panel (unique within the dock); `contents` draws it.
-  pub fn show(self, ui: &mut Ui, title: impl FnMut(&Panel) -> String, contents: impl FnMut(&mut Ui, &mut Panel)) {
-    let style = style(ui);
-    let id = ui.make_persistent_id(self.id);
-    let mut viewer = Viewer { dock_id: id, title, contents, closable: self.closable, panel: PhantomData };
-
-    egui_dock::DockArea::new(self.layout)
-      .id(id)
-      .style(style)
-      .draggable_tabs(self.docking)
-      .tab_context_menus(self.docking)
-      .show_close_buttons(self.closable)
-      .show_leaf_close_all_buttons(self.closable)
-      .show_leaf_collapse_buttons(false)
-      .show_inside(ui, &mut viewer);
-  }
+  });
+  inner
 }

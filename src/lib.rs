@@ -21,7 +21,8 @@
 //! | [`feedback`] | [`Alert`], [`Marker`], [`Progress`], [`Spinner`], [`RichTooltip`] |
 //! | [`navigation`] | [`Tabs`], [`Segmented`], [`Accordion`], [`DropdownMenu`], [`MenuItem`], [`Sidebar`] (with a [`Logo`]), [`SidebarItem`] |
 //! | [`layout`] | [`Card`], [`SplitView`], [`GridLayout`], [`Form`], [`fill_width`], headings |
-//! | [`dock`] | [`Dock`]: freeform panels (drag to split, stack as tabs or float), or a locked layout |
+//! | [`dock`] | [`DockLayout`] and [`NodeIndex`]: the layout a dock starts with; [`dock::style`]: Airframe's look for `egui_dock` |
+//! | [`dock_group`] | [`DockGroup`]: docks (drag to split or stack as tabs, or lock them) whose panels move to each other, also on other pages, or pop out to their own window with a dock of its own; [`DockKey`] names them |
 //! | [`data`] | [`DataTable`], [`Attachment`] |
 //! | [`bars`] | [`TopBar`], [`StatusBar`], [`Toolbar`] |
 //! | [`window`] | [`Decorations`] (title bar, WhiteSur-style window controls, corner button), [`WindowState`], [`native_options`] |
@@ -49,6 +50,7 @@ pub mod choice;
 pub mod color;
 pub mod data;
 pub mod dock;
+pub mod dock_group;
 pub mod feedback;
 pub mod files;
 mod gpu_series;
@@ -71,7 +73,8 @@ pub use buttons::{Button, IconButton, Size, Switch, Toggle};
 pub use charts::Chart2D;
 pub use choice::Choice;
 pub use data::{Attachment, AttachmentResponse, DataTable};
-pub use dock::{Dock, DockLayout, NodeIndex};
+pub use dock::{DockLayout, NodeIndex};
+pub use dock_group::{DockGroup, DockKey};
 pub use feedback::{Alert, Marker, Progress, RichTooltip, Spinner};
 pub use files::{FileDialogs, FileRequest};
 pub use inputs::{Checkbox, Combobox, NumberInput, Select, Slider, TextInput};

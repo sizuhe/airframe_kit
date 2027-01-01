@@ -268,9 +268,9 @@ pub struct Theme {
 
 
 impl Default for Theme {
-  /// The warm theme.
+  /// The classic theme.
   fn default() -> Self {
-    Theme::warm()
+    Theme::classic()
   }
 }
 
@@ -295,13 +295,13 @@ impl Theme {
   }
 
 
-  /// Slate and taupe in dark mode, cream and blue in light mode. The default theme.
+  /// Slate and taupe in dark mode, cream and blue in light mode.
   pub fn warm() -> Theme {
     Theme::from_colors(ThemeColors::WARM_LIGHT, ThemeColors::WARM_DARK)
   }
 
 
-  /// White and grey with a blue accent: Airframe's first look.
+  /// White and grey with a blue accent: Airframe's first look, and the default theme.
   pub fn classic() -> Theme {
     Theme::from_colors(ThemeColors::CLASSIC_LIGHT, ThemeColors::CLASSIC_DARK)
   }
@@ -457,12 +457,21 @@ impl ExportTheme {
 /// Light / dark / system switch: a [`Segmented`](crate::Segmented) control bound to egui's theme preference, so it changes the theme of the whole app.
 #[must_use = "add it with `ui.add(theme_switch)`"]
 #[derive(Debug, Clone, Copy, Default)]
-pub struct ThemeSwitch;
+pub struct ThemeSwitch {
+  icons_only: bool,
+}
 
 
 impl ThemeSwitch {
   pub fn new() -> Self {
-    ThemeSwitch
+    ThemeSwitch::default()
+  }
+
+
+  /// Shows only the desktop, sun and moon icons, with "System", "Light" and "Dark" as their tooltips (see [`Segmented::icons_only`](crate::Segmented::icons_only)).
+  pub fn icons_only(mut self, icons_only: bool) -> Self {
+    self.icons_only = icons_only;
+    self
   }
 }
 
@@ -479,7 +488,7 @@ impl egui::Widget for ThemeSwitch {
     let labels: Vec<(egui::ThemePreference, &str)> = options.iter().map(|(theme, label)| (*theme, label.as_str())).collect();
 
     let mut preference = ui.ctx().options(|options| options.theme_preference);
-    let response = ui.add(crate::Segmented::new(&mut preference, &labels));
+    let response = ui.add(crate::Segmented::new(&mut preference, &labels).icons_only(self.icons_only));
     if response.changed() {
       ui.ctx().set_theme(preference);
     }

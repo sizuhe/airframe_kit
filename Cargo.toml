@@ -1,6 +1,6 @@
 [package]
 name = "airframe_kit"
-version = "0.2.4"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Component kit for egui / eframe apps: themed widgets, cards, bars, window decorations, 2D charts and interactive 3D scenes for simulations"
@@ -19,7 +19,7 @@ eframe = { version = "0.38", default-features = false, features = ["default_font
 egui-phosphor = "0.15.0"
 # 2D charts (Chart2D).
 egui_plot = "0.39.0"
-# Freeform dock layouts (Dock).
+# Docks and dock groups (DockGroup).
 egui_dock = "0.23.0"
 # The operating system's own file dialogs (files::FileDialogs); pollster waits for them off the UI thread.
 rfd = "0.18.0"

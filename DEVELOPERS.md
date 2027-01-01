@@ -37,7 +37,7 @@ airframe_kit = { git = "https://github.com/sizuhe/airframe_kit", tag = "v0.x.x" 
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 ```
 
-> Replace `v0.x.x` with the latest tag on the repository's Releases page. The examples here need `v0.2.0` or later.
+> Replace `v0.x.x` with the latest tag on the repository's Releases page. The examples here need `v0.3.0` or later.
 
 Pin a `tag` (or `rev`) so builds do not change when the repository moves on. Update with a new tag and `cargo update -p airframe_kit`.
 
@@ -96,9 +96,10 @@ fn main() -> eframe::Result {
 | `inputs` | `TextInput`, `NumberInput`, `Slider`, `Checkbox`, `Select`, `Combobox` |
 | `choice` | `Choice`: an enum to pick from, for `Tabs::of`, `Segmented::of`, `Select::of` and `Sidebar::pages` |
 | `feedback` | `Alert`, `Marker`, `Progress`, `Spinner`, `RichTooltip` |
-| `navigation` | `Tabs`, `Segmented`, `Accordion` (with `title_button`s on the right of its header), `DropdownMenu`, `MenuItem`, `Sidebar` (with a `Logo`, and `Sidebar::toggle` for the status bar), `SidebarItem` |
+| `navigation` | `Tabs`, `Segmented` (`.icons_only(true)`: icons with their names as tooltips), `Accordion` (with `title_button`s on the right of its header), `DropdownMenu`, `MenuItem`, `Sidebar` (with a `Logo`, and `Sidebar::toggle` for the status bar), `SidebarItem` |
 | `layout` | `Card`, `SplitView`, `GridLayout` (aligned rows, or a free masonry grid with `.masonry(true)`), `Form`, `fill_width`, headings |
-| `dock` | `Dock`, `DockLayout`: freeform panels (drag to split, stack as tabs or float) or a locked layout, on `egui_dock` |
+| `dock` | `DockLayout`, `NodeIndex`: the layout a dock starts with; `style` and `show_clipped` for using `egui_dock` directly |
+| `dock_group` | `DockGroup`: docks whose panels move to each other, also on other pages, or pop out to their own window with a dock of its own; `DockKey` names the docks |
 | `data` | `DataTable`, `Attachment` |
 | `bars` | `TopBar`, `StatusBar`, `Toolbar` |
 | `window` | `Decorations` (title menu, WhiteSur-style window controls, corner button), `WindowState`, `native_options`, Windows 11 snap layouts |
@@ -122,7 +123,7 @@ let light = ThemeColors { background: hex(0xF5EDE3), secondary: hex(0xDED6C9), a
 Theme::from_colors(light, dark).install(&ctx);
 ```
 
-Presets: `Theme::warm()` (the default) and `Theme::classic()`. Light / dark starts at the system setting; `ThemeSwitch` changes it. Text on accent fills is a shade of the accent: towards the background's side when that side can reach the 4.5:1 text contrast (white on Classic light's blue), towards the other side otherwise (dark text on Warm dark's tan), aiming for 5:1. Corners are rounded 6 px (3 px for small controls and markers). The window buttons always use the WhiteSur GTK theme's colours (grey while the window is not focused). `airframe_kit::color::contrast_ratio` checks any pair of colours.
+Presets: `Theme::classic()` (the default) and `Theme::warm()`. Since 0.3.0, `ThemeSwitch` is a builder: write `ThemeSwitch::new()` where code wrote `ThemeSwitch`. Before 0.3.0, `Theme::default()` was Warm; it is now Classic, so an app that installed no theme and wants Warm as before installs `Theme::warm()`. Light / dark starts at the system setting; `ThemeSwitch` changes it (`.icons_only(true)` shows only the desktop, sun and moon icons, with their names as tooltips). Text on accent fills is a shade of the accent: towards the background's side when that side can reach the 4.5:1 text contrast (white on Classic light's blue), towards the other side otherwise (dark text on Warm dark's tan), aiming for 5:1. Corners are rounded 6 px (3 px for small controls and markers). The window buttons always use the WhiteSur GTK theme's colours (grey while the window is not focused). `airframe_kit::color::contrast_ratio` checks any pair of colours.
 
 ### Fonts
 Any TTF / OTF file works; egui's font stays as a fallback for missing characters, and the icon font is always added.
@@ -196,19 +197,34 @@ ui.add(Select::of("page", &mut self.page));
 Options made while the app runs still go in as a list: `Select::new("port", &mut port, &options)`.
 
 
-## Dock layouts
-`Dock` lays out the panels of a page freely: drag a tab onto another panel to stack them, onto one of its edges to split it, or out of the dock to float it; drag the gaps to resize. `.docking(false)` locks the layout (panels only resize). The layout (`DockLayout`) is the app's state, built once:
-
+## Docks
+Every dock belongs to a `DockGroup` (a single dock is a group with one dock). Its panels can be dragged within the dock, moved to the other docks of the group, also on another page, or popped out to their own window. Each dock starts with a `DockLayout`, built with its splits:
 ```rust
-use airframe_kit::{Dock, DockLayout, NodeIndex};
+use airframe_kit::{DockGroup, DockLayout, NodeIndex};
 
-let mut layout = DockLayout::new(vec![Panel::Parameters]);
-let [_, right] = layout.main_surface_mut().split_right(NodeIndex::root(), 0.3, vec![Panel::Chart]);
-layout.main_surface_mut().split_below(right, 0.6, vec![Panel::Table, Panel::Notes]);
+fn panels() -> DockGroup<Panel> {
+  let mut charts = DockLayout::new(vec![Panel::Signal]);
+  charts.main_surface_mut().split_right(NodeIndex::root(), 0.7, vec![Panel::Notes]);
+  DockGroup::new("main")
+    .dock(Page::Charts, charts)
+    .dock(Page::Simulation, DockLayout::new(vec![Panel::Profile]))
+}
 
-// Every frame:
-Dock::new("page", &mut layout).docking(unlocked).show(ui, |panel| panel.title().into(), |ui, panel| { /* panel contents */ });
+// In a page, where the dock goes (it fills the space it is given):
+panels().show(ui, Page::Charts, |panel| panel.title().into(), |ui, panel| self.draw_panel(ui, panel));
+// Once per frame, after the pages, so popped-out windows stay open on every page:
+panels().show_windows(ui.ctx(), |panel| panel.title().into(), |ui, panel| self.draw_panel(ui, panel));
 ```
+
+`.docking(false)` on the group locks every dock and window of it (panels only resize), and `.reset(ctx)` puts every panel back in the layout its dock started with and closes the windows. `Panel` is the app's own type naming each panel, usually an enum deriving `Clone`, `PartialEq`, `Eq` and `Hash`; each panel starts in one dock only. A dock is named by a `DockKey`: a page of the app (any `Choice`, named by its label in the menus), a page and a number for several docks on one page (`(Page::Charts, 2)` is "Charts 2"), or a text (`&str` or `String`). `.label("...")` after `.dock(...)` replaces the automatic name.
+
+Each dock works as an `egui_dock` dock: drag a tab onto another panel to stack them, onto one of its edges to split it, and drag the gaps to resize. Right-clicking a tab lists "Move to" (every other dock of the group, also those on pages not shown yet, and every open window) and, when the panel is away from its first place (in another dock, in a window, or dragged elsewhere in its own dock), "Reset to ..." which puts it back where it started: among the tabs it started with if one of them is still there, otherwise split again on its first side and with its first size next to the panels that shared that split. The menu is as wide as its longest item. There is no "Close" and no "Eject": a panel is never lost, and `egui_dock`'s floating windows inside the app are replaced by the group's own windows.
+
+The arrow at the right end of each tab bar pops the shown panel out to its own native window (inside the app window where the platform has no native windows). That window holds a dock of its own: other panels can be moved into it with "Move to" and rearranged there; with two or more panels it also has the pop-out arrow. Closing the window puts each of its panels back in the last dock it was in, and a panel's next window opens at the size and place of its last one. A window left without panels closes by itself, and an empty dock says how to move a panel into it.
+
+Airframe keeps the docks and windows while the app runs, not between runs, so the app keeps no state for them and the drawing closures can use `self`. A panel keeps its own state (a chart's zoom, a text field) wherever it moves, also to another dock or window. Docks are clipped to what their parent shows, so a dock inside a scroll area never paints over a bar, and the hidden part takes no clicks. Dragging a tab from one dock or window to another is not possible (egui cannot drag between docks or native windows): "Move to" does it. While a window is open, every frame draws both windows.
+
+From `Dock` (before 0.3.0), which is removed: the layout the app kept becomes the start layout of a dock, `Dock::new(id, &mut layout).docking(on).show(ui, title, contents)` becomes `DockGroup::new(id).docking(on).dock("page", layout).show(ui, "page", title, contents)` plus `show_windows` once per frame, building the layout again becomes `.reset(ctx)`, and `Panel` now needs `Clone`, `Eq`, `Hash`, `Send` and `Sync`. Panels can no longer be closed from their tab.
 
 
 ## Charts
@@ -344,6 +360,7 @@ Keep long recordings in a `Samples` in the app's state, add points with `push` a
 | `src/icons.rs` | Phosphor icons, and centring of icons and text by their visible shape |
 | `src/buttons.rs`, `src/inputs.rs`, `src/feedback.rs`, `src/navigation.rs` | Widgets |
 | `src/layout.rs`, `src/dock.rs`, `src/data.rs`, `src/bars.rs` | Cards, grids, forms, dock layouts, tables, attachments, bars |
+| `src/dock_group.rs` | Groups of docks, the "Move to" and "Reset" menu, the pop-out windows and their docks |
 | `src/charts.rs`, `src/samples.rs` | `Chart2D`, its legend and statistics; `Samples` |
 | `src/gpu_series.rs` | Internal: series of a chart drawn by the OpenGL renderer |
 | `src/overlay.rs` | Internal: hover box, corner buttons (ⓘ, PDF) and PDF export, shared by charts and 3D views |
@@ -380,7 +397,7 @@ cargo doc --no-deps           # no warnings
 cargo run --example gallery
 ```
 
-In the gallery, go through every page in light and dark mode, with both presets. Pages with interaction to try by hand: charts (hover, μ / σ, legend clicks, zoom, span and cursor, PDF export: open it, zoom in, select the text), the disabled icon button, 3D (hover, turn, PDF export), file menu and attachments (native dialogs), dock layout (drag panels).
+In the gallery, go through every page in light and dark mode, with both presets. Pages with interaction to try by hand: charts (hover, μ / σ, legend clicks, zoom, span and cursor, PDF export: open it, zoom in, select the text), the disabled icon button, 3D (hover, turn, PDF export), file menu and attachments (native dialogs), docks (on the dock layout page: drag panels, lock them with "Docking", "Reset layout"; everywhere: right-click the tab of "Live signal" and move it to "3D & simulation", then "Reset" it; pop a panel out with the arrow of its tab bar, move another panel into that window and split them there, move the window to another monitor, close it: each panel returns to its last dock).
 
 
 ## Releases

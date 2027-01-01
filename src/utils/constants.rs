@@ -380,6 +380,17 @@ pub const DOCK_TAB_BAR_HEIGHT: f32 = 32.0;
 pub const DOCK_GAP: f32 = 10.0;
 /// Opacity of the accent over the area a dragged panel will take (0 to 1).
 pub const DOCK_DROP_HIGHLIGHT: f32 = 0.35;
+/// `DockGroup`: space between the pop-out button and the edges of the tab bar \[px\].
+pub const DOCK_POP_OUT_INSET: f32 = 4.0;
+/// `DockGroup`: smallest inner size of a panel's own window \[px\].
+pub const DOCK_WINDOW_MIN_SIZE: Vec2 = Vec2::new(240.0, 160.0);
+/// `DockGroup` texts: the right-click menu of a tab (heading, note when there is nowhere to go, start of the reset item), the pop-out button's tooltip, the start of a window's name in the menu, and what an empty dock says.
+pub const DOCK_MENU_MOVE_TO: &str = "Move to";
+pub const DOCK_MENU_NO_TARGET: &str = "No other dock";
+pub const DOCK_MENU_RESET: &str = "Reset to";
+pub const DOCK_POP_OUT_TOOLTIP: &str = "Pop out to its own window";
+pub const DOCK_WINDOW_PREFIX: &str = "Window:";
+pub const DOCK_EMPTY_NOTE: &str = "Empty: right-click the tab of a panel to move it here";
 
 
 

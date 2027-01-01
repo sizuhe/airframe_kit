@@ -217,7 +217,7 @@ fn resize_edges(ui: &mut egui::Ui) {
     return;
   }
 
-  let rect = ui.max_rect();
+  let rect = ui.ctx().content_rect();
   let left = pointer.x - rect.left() < WINDOW_RESIZE_MARGIN;
   let right = rect.right() - pointer.x < WINDOW_RESIZE_MARGIN;
   let top = pointer.y - rect.top() < WINDOW_RESIZE_MARGIN;
@@ -252,7 +252,7 @@ fn resize_edges(ui: &mut egui::Ui) {
 /// Thin border around the whole window, so its edge is visible without the system frame.
 fn border(ui: &mut egui::Ui) {
   let stroke = Stroke::new(BORDER_WIDTH, ui.visuals().widgets.noninteractive.bg_stroke.color);
-  ui.painter().rect_stroke(ui.max_rect(), 0.0, stroke, StrokeKind::Inside);
+  ui.painter().rect_stroke(ui.ctx().content_rect(), 0.0, stroke, StrokeKind::Inside);
 }
 
 
@@ -521,7 +521,8 @@ impl<'a> Decorations<'a> {
   pub fn show(self, ui: &mut egui::Ui, frame: &eframe::Frame, state: &mut WindowState) -> DecorationsResponse {
     snap_layout::install(frame, ui.ctx());
     state.update_animation(ui.ctx());
-    let window = ui.max_rect();
+    // The window itself, not `ui.max_rect()`: egui widens a `Ui` to fit content wider than it, so a page wider than the window would push the buttons, the title and the edges off-screen.
+    let window = ui.ctx().content_rect();
     let tab = !self.bar;
 
     // ---------- DRAG STRIP ----------
