@@ -16,7 +16,7 @@ egui is a fast, simple library for drawing app interfaces from Rust code. It giv
 ## Features
 - **Components:** buttons, toggles, switches, text and number inputs, sliders, selects, searchable comboboxes, tabs, segmented controls, accordions, dropdown menus, a collapsible sidebar, alerts, status markers, progress bars, spinners, data tables and file attachments.
 - **Layout:** cards, split views, responsive grids (cells in aligned rows, or a free grid where each cell starts right under the one above), forms and freely dockable panels (drag to split, stack as tabs or float, or lock the layout).
-- **2D charts:** lines, scatter points and bars, with a legend, values on hover, mean and standard-deviation overlays, PDF export of the current view, and smooth drawing of series with millions of points.
+- **2D charts:** lines, scatter points and bars, with a legend, values on hover, mean and standard-deviation overlays, a cursor line and marked spans, PDF export of the current view, and smooth drawing of series with millions of points.
 - **3D views:** interactive scenes drawn on the GPU: surfaces, vector fields, points, arrows and labels, colour maps with their legend, playback controls for animations, information on hover and PDF export.
 
 ![The 3D simulation page in the Warm dark theme, with the hover box over the surface](docs/images/simulation-dark.png)

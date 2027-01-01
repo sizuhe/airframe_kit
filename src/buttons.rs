@@ -201,6 +201,7 @@ pub struct IconButton {
   tooltip: Option<String>,
   size: Option<f32>,
   full_width: bool,
+  enabled: bool,
 }
 
 
@@ -212,6 +213,7 @@ impl IconButton {
       tooltip: None,
       size: None,
       full_width: false,
+      enabled: true,
     }
   }
 
@@ -241,6 +243,13 @@ impl IconButton {
     self.full_width = true;
     self
   }
+
+
+  /// Greyed out and not clickable when `false`, like [`Button::enabled`]. The tooltip still shows, because the icon alone may not say what the button does.
+  pub fn enabled(mut self, enabled: bool) -> Self {
+    self.enabled = enabled;
+    self
+  }
 }
 
 
@@ -255,8 +264,19 @@ impl Widget for IconButton {
     if self.full_width {
       button_size.x = ui.available_width();
     }
-    let (rect, response) = own_width(ui, |ui| ui.allocate_exact_size(button_size, Sense::click()));
-    let (fill, color) = item_colors(ui, &colors, self.selected, response.hovered());
+    // Disabled: it only senses the pointer, for the tooltip, so it never reports a click and gets no hover fill.
+    let sense = if self.enabled {
+      Sense::click()
+    } else {
+      Sense::hover()
+    };
+    let (rect, response) = own_width(ui, |ui| ui.allocate_exact_size(button_size, sense));
+    let (mut fill, mut color) = item_colors(ui, &colors, self.selected, self.enabled && response.hovered());
+    if !self.enabled {
+      // The fill too, so a selected and disabled button is also greyed out.
+      fill = fill.gamma_multiply(ui.visuals().disabled_alpha());
+      color = color.gamma_multiply(ui.visuals().disabled_alpha());
+    }
     ui.painter().rect_filled(rect, theme.radius_small, fill);
     icons::paint(ui.painter(), rect.center(), self.icon, size, color);
 

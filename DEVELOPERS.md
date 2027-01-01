@@ -92,7 +92,7 @@ fn main() -> eframe::Result {
 | `app_window` | `AppWindow`: size, icon and theme of the app's window, and running the app |
 | `theme` | `Theme`, `ThemeColors`, `Palette`, `Tone`, `ThemeSwitch` |
 | `color` | Oklab mixing, lightness and WCAG contrast helpers |
-| `buttons` | `Button`, `IconButton`, `Toggle`, `Switch`; `Size` (Small 22, Medium 28, Large 34 px), shared by `Button`, `Toggle` and `Segmented` so they line up in a row |
+| `buttons` | `Button`, `IconButton`, `Toggle`, `Switch` (`Button` and `IconButton` take `.enabled(false)`); `Size` (Small 22, Medium 28, Large 34 px), shared by `Button`, `Toggle` and `Segmented` so they line up in a row |
 | `inputs` | `TextInput`, `NumberInput`, `Slider`, `Checkbox`, `Select`, `Combobox` |
 | `choice` | `Choice`: an enum to pick from, for `Tabs::of`, `Segmented::of`, `Select::of` and `Sidebar::pages` |
 | `feedback` | `Alert`, `Marker`, `Progress`, `Spinner`, `RichTooltip` |
@@ -102,7 +102,7 @@ fn main() -> eframe::Result {
 | `data` | `DataTable`, `Attachment` |
 | `bars` | `TopBar`, `StatusBar`, `Toolbar` |
 | `window` | `Decorations` (title menu, WhiteSur-style window controls, corner button), `WindowState`, `native_options`, Windows 11 snap layouts |
-| `charts` | `Chart2D` (on `egui_plot`; legend, mean and ±1σ, PDF export, controls help), `Statistics` |
+| `charts` | `Chart2D` (on `egui_plot`; legend, mean and ±1σ, cursor line, marked spans, PDF export, controls help), `Statistics` |
 | `samples` | `Samples`: long recordings that charts draw at the same cost whatever their length |
 | `files` | `FileDialogs`, `FileRequest`: native Open / Save / folder dialogs (on `rfd`); `pdf_from_image` |
 | `scene` | `Scene3D` (GPU or CPU renderer; hover info, PDF export, controls help), `OrbitCamera`, `Scene`, `Colormap`, `ColorBar`, `Playback`, `PlaybackControls` |
@@ -230,6 +230,8 @@ Chart2D::new("field").x_label("z [mm]").y_label("B [µT]")
 `.statistics(false)`, `.export(false)` and `.help(false)` remove them. Hovering shows the nearest point's values with the series name in bold; the axis labels name the values.
 
 The legend is Airframe's own (egui_plot's draws a dot for every entry): each symbol looks like what it names, a line, a point, a bar, the dashed mean line or the translucent band, in its series' colour. Click an entry to hide or show it, Alt + click to show only it (Alt + click again: all). Hovering an entry highlights its item.
+
+`.cursor(x)` draws a vertical line across the whole height at `x`, such as the current time of a playback, and `.span("Burn", start, end)` shades the range of x from `start` to `end` with its label at the top (once per span). Both use the accent colour, are drawn under the data, have no legend entry and no hover, and stay in the PDF export. While the chart follows the data, its x range grows to keep the cursor in view; a span does not change the range.
 
 Controls (Cmd and Option instead of Ctrl and Alt on macOS):
 
@@ -375,7 +377,7 @@ cargo doc --no-deps           # no warnings
 cargo run --example gallery
 ```
 
-In the gallery, go through every page in light and dark mode, with both presets. Pages with interaction to try by hand: charts (hover, μ / σ, legend clicks, zoom, PDF export), 3D (hover, turn, PDF export), file menu and attachments (native dialogs), dock layout (drag panels).
+In the gallery, go through every page in light and dark mode, with both presets. Pages with interaction to try by hand: charts (hover, μ / σ, legend clicks, zoom, span and cursor, PDF export), the disabled icon button, 3D (hover, turn, PDF export), file menu and attachments (native dialogs), dock layout (drag panels).
 
 
 ## Releases

@@ -6,6 +6,8 @@
 //!
 //! The legend is Airframe's own: each entry's symbol looks like what it names (a line, a point, a bar, a dashed mean line, a translucent band). Clicking an entry hides or shows it, Alt + click shows only it.
 //!
+//! `.cursor(x)` draws a vertical line at `x` (e.g. the current time of a playback) and `.span(label, start, end)` shades a range of x with its label at the top. Both use the accent colour, are drawn under the data and have no legend entry.
+//!
 //! For real-time data, keep the points in a [`Samples`] and pass it by reference (`.line("Signal", &samples)`). Line series sorted by x with many more points than the plot has pixel columns are drawn from the lowest and highest point of each column: the line looks the same, peaks included. With a [`Samples`] those are looked up instead of searched, so the cost does not grow with the series; a slice is read once per frame. Scatter series and lines that are not sorted by x are drawn on the GPU when they have many points.
 //!
 //! ```ignore
@@ -34,9 +36,10 @@ use crate::overlay::{PdfExport, corner_buttons, format_value, hover_box};
 use crate::samples::{Extremes, Samples, scan_extremes, scan_limits};
 use crate::theme::{Theme, palette, tint};
 use crate::utils::constants::{
-  BORDER_WIDTH, CHART_BAR_FILL_ALPHA, CHART_DASH_GAP, CHART_DASH_LENGTH, CHART_DECIMATION_FACTOR, CHART_HELP_LEGEND, CHART_HELP_MOVING, CHART_HELP_STATISTICS, CHART_HIDDEN_ALPHA,
-  CHART_LEGEND_ALPHA, CHART_LEGEND_GAP, CHART_LEGEND_MARGIN, CHART_LEGEND_PADDING, CHART_LEGEND_SYMBOL, CHART_LEGEND_SYMBOL_HEIGHT, CHART_LINE_WIDTH, CHART_MEAN_SYMBOL, CHART_MEAN_WIDTH,
-  CHART_POINT_RADIUS, CHART_STD_BAND_ALPHA, CHART_STD_SYMBOL, OVERLAY_CORNER_BUTTON, OVERLAY_CORNER_GAP, OVERLAY_CORNER_MARGIN,
+  BORDER_WIDTH, CHART_BAR_FILL_ALPHA, CHART_CURSOR_WIDTH, CHART_DASH_GAP, CHART_DASH_LENGTH, CHART_DECIMATION_FACTOR, CHART_HELP_LEGEND, CHART_HELP_MOVING, CHART_HELP_STATISTICS,
+  CHART_HIDDEN_ALPHA, CHART_LEGEND_ALPHA, CHART_LEGEND_GAP, CHART_LEGEND_MARGIN, CHART_LEGEND_PADDING, CHART_LEGEND_SYMBOL, CHART_LEGEND_SYMBOL_HEIGHT, CHART_LINE_WIDTH,
+  CHART_MEAN_SYMBOL, CHART_MEAN_WIDTH, CHART_POINT_RADIUS, CHART_SPAN_ALPHA, CHART_STD_BAND_ALPHA, CHART_STD_SYMBOL, OVERLAY_CORNER_BUTTON, OVERLAY_CORNER_GAP,
+  OVERLAY_CORNER_MARGIN,
 };
 
 
@@ -312,6 +315,14 @@ impl<'a> From<&'a Samples> for SeriesData<'a> {
 }
 
 
+/// Marked range of x, shaded across the whole height of the chart.
+struct MarkedSpan {
+  label: String,
+  start: f64,
+  end: f64,
+}
+
+
 /// One named data series.
 struct Series<'a> {
   name: String,
@@ -335,6 +346,9 @@ pub struct Chart2D<'a> {
   statistics: bool,
   help: bool,
   export: bool,
+  /// x of the vertical cursor line.
+  cursor: Option<f64>,
+  spans: Vec<MarkedSpan>,
   series: Vec<Series<'a>>,
 }
 
@@ -354,6 +368,8 @@ impl<'a> Chart2D<'a> {
       statistics: true,
       help: true,
       export: true,
+      cursor: None,
+      spans: Vec::new(),
       series: Vec::new(),
     }
   }
@@ -424,6 +440,26 @@ impl<'a> Chart2D<'a> {
   /// Shows or hides the PDF button that saves the chart as it is on screen (shown by default).
   pub fn export(mut self, export: bool) -> Self {
     self.export = export;
+    self
+  }
+
+
+  /// Vertical line across the whole height at `x` (e.g. the current time of a playback), in the accent colour. Not in the legend, not hovered, and kept in the PDF export. The last call wins; a NaN or infinite `x` draws nothing. While the chart follows the data, its x range grows to keep the cursor in view.
+  pub fn cursor(mut self, x: f64) -> Self {
+    self.cursor = Some(x).filter(|x| x.is_finite());
+    self
+  }
+
+
+  /// Marks the range of x from `start` to `end` (e.g. a phase of a test), shaded across the whole height in a tint of the accent colour, with `label` at the top. Not in the legend, not hovered, and kept in the PDF export; it does not change the chart's range. Call it once per span. `start` and `end` may come in any order; a span with a NaN or infinite end is skipped.
+  pub fn span(mut self, label: impl Into<String>, start: f64, end: f64) -> Self {
+    if start.is_finite() && end.is_finite() {
+      self.spans.push(MarkedSpan {
+        label: label.into(),
+        start: start.min(end),
+        end: start.max(end),
+      });
+    }
     self
   }
 
@@ -529,6 +565,20 @@ impl<'a> Chart2D<'a> {
         let bounds = plot_ui.plot_bounds();
         let follows_data = plot_ui.auto_bounds().x;
         let columns = (plot_ui.response().rect.width() * plot_ui.ctx().pixels_per_point()).max(1.0) as usize;
+
+        // Spans and cursor first, so the data is drawn over them. They have no legend entry, so legend clicks do not hide them.
+        for span in &self.spans {
+          plot_ui.span(egui_plot::Span::new(span.label.clone(), span.start..=span.end).fill(tint(colors.accent, CHART_SPAN_ALPHA)));
+        }
+        if let Some(x) = self.cursor {
+          plot_ui.vline(
+            egui_plot::VLine::new("airframe_cursor", x)
+              .id("airframe_cursor")
+              .color(colors.accent)
+              .width(CHART_CURSOR_WIDTH)
+              .allow_hover(false),
+          );
+        }
 
         for (index, series) in self.series.into_iter().enumerate() {
           let color = series.color.unwrap_or(colors.series(index));

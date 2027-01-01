@@ -416,10 +416,14 @@ pub const CHART_DECIMATION_FACTOR: usize = 4;
 pub const CHART_LINE_WIDTH: f32 = 2.0;
 pub const CHART_MEAN_WIDTH: f32 = 1.5;
 pub const CHART_POINT_RADIUS: f32 = 3.0;
+/// Width of the cursor line \[px\].
+pub const CHART_CURSOR_WIDTH: f32 = 1.5;
 
 /// Opacity of the ±1σ band and of bar fills (0 to 1, the bars' as egui_plot draws them).
 pub const CHART_STD_BAND_ALPHA: f32 = 0.14;
 pub const CHART_BAR_FILL_ALPHA: f32 = 0.2;
+/// Opacity of the fill of marked spans (0 to 1), light enough for the data over it to stay readable.
+pub const CHART_SPAN_ALPHA: f32 = 0.12;
 
 /// Dashes of the mean line \[px\] (egui_plot's `dashed_dense`: 5 px dashes, gaps 0.618 of that).
 pub const CHART_DASH_LENGTH: f32 = 5.0;

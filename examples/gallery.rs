@@ -337,6 +337,7 @@ impl Gallery {
             ui.add(IconButton::new(icons::LIGHTNING).tooltip("Lightning"));
             ui.add(IconButton::new(icons::CUBE).tooltip("Cube"));
             ui.add(IconButton::new(icons::GEAR_SIX).size(20.0).tooltip("Bigger icon"));
+            ui.add(IconButton::new(icons::CUBE).enabled(false).tooltip("Disabled"));
           });
           ui.add_space(6.0);
           ui.horizontal(|ui| {
@@ -727,8 +728,17 @@ impl Gallery {
 
     GridLayout::new("charts").columns(2).min_column_width(380.0).show(ui, |grid| {
       grid.cell(|ui| {
-        Card::new().title("Line and scatter").show(ui, |ui| {
-          Chart2D::new("line_chart").x_label("z [mm]").y_label("B [µT]").height(260.0).line("Model", field).scatter("Measured", samples).show(ui);
+        // A marked span and a cursor: drawn under the data, not in the legend.
+        Card::new().title("Line and scatter").note("Span and cursor").show(ui, |ui| {
+          Chart2D::new("line_chart")
+            .x_label("z [mm]")
+            .y_label("B [µT]")
+            .height(260.0)
+            .span("Interior", -200.0, 200.0)
+            .cursor(300.0)
+            .line("Model", field)
+            .scatter("Measured", samples)
+            .show(ui);
         });
       });
 
