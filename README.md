@@ -5,7 +5,7 @@
 # Airframe kit
 Airframe is a kit of ready-made interface components for desktop apps written in [Rust](https://www.rust-lang.org/) with [egui](https://github.com/emilk/egui). It gives software tools a clean, consistent look out of the box: themed buttons and inputs, cards and grids, menus and sidebars, 2D charts with statistics, and interactive 3D views for simulations.
 
-![Airframe gallery: line, scatter and bar charts with mean lines, a hover box and the legend](docs/images/charts.png)
+![Airframe gallery in a light theme: line and scatter chart with a marked span and a cursor line, a bar chart, and a live signal in a dockable panel](docs/images/airframe00.png)
 
 
 
@@ -19,9 +19,9 @@ egui is a fast, simple library for drawing app interfaces from Rust code. It giv
 - **2D charts:** lines, scatter points and bars, with a legend, values on hover, mean and standard-deviation overlays, a cursor line and marked spans, vector PDF export of the current view (sharp at any zoom, with selectable text), and smooth drawing of series with millions of points.
 - **3D views:** interactive scenes drawn on the GPU: surfaces, vector fields, points, arrows and labels, colour maps with their legend, playback controls for animations, information on hover and PDF export (as a picture).
 
-![The 3D simulation page in the Warm dark theme, with the hover box over the surface](docs/images/simulation-dark.png)
+![The 3D simulation page in a dark theme: a surface, a vector field and orbiting particles with a colour map legend, playback controls and a field profile chart](docs/images/airframe01.png)
 
-![Cards, a data table, attachments and a free grid in the Classic light theme](docs/images/layout-classic.png)
+![Cards, a data table, file attachments, a full-width form and a free grid in a dark theme](docs/images/airframe02.png)
 
 
 
